@@ -18,6 +18,19 @@ struct LibraryView: View {
                         store.openTale(tale.id)
                     }
                 }
+                if store.isListening {
+                    HStack(spacing: 12) {
+                        Text("listening")
+                            .font(Theme.mono(12))
+                            .foregroundStyle(Theme.mist)
+                        Rectangle()
+                            .fill(Theme.line)
+                            .frame(height: 1)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .frame(maxWidth: Theme.measure, alignment: .leading)
+                    .accessibilityLabel("The tale is being made")
+                }
                 if let libraryError = store.libraryError, !libraryError.isEmpty {
                     Text(libraryError)
                         .font(Theme.prose(16))

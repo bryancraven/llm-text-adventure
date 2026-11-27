@@ -145,7 +145,8 @@ private struct TickMeter: View {
             Text(label)
                 .font(Theme.chrome(13))
                 .foregroundStyle(Theme.mist)
-                .frame(width: 64, alignment: .leading)
+                .lineLimit(1)
+                .frame(minWidth: 52, maxWidth: 96, alignment: .leading)
             HStack(spacing: 3) {
                 ForEach(0..<16, id: \.self) { index in
                     RoundedRectangle(cornerRadius: 1)
@@ -156,7 +157,7 @@ private struct TickMeter: View {
             Text("\(value)/\(total)")
                 .font(Theme.mono(11))
                 .foregroundStyle(Theme.paper)
-                .frame(width: 46, alignment: .trailing)
+                .frame(minWidth: 44, alignment: .trailing)
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: value)
         .accessibilityElement(children: .ignore)

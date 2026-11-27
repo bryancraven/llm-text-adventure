@@ -91,6 +91,18 @@ def main() -> None:
         assert patched["cast"][0]["id"] == "miller"
         assert patched["pressure"] == "Night has been sent for."
 
+        kept = spine.apply_inventory(
+            [
+                {"id": "lantern", "name": "Lantern", "detail": "old", "note": "lit"},
+                {"id": "iron-key", "name": "Iron key", "detail": "cold", "note": None},
+                {"id": "torn-map", "name": "Torn map", "detail": "torn", "note": None},
+            ],
+            [{"id": "lantern", "name": "Lantern", "detail": "The flame leans.", "note": "lit"}],
+            ["torn-map"],
+        )
+        assert [item["id"] for item in kept] == ["lantern", "iron-key"]
+        assert kept[0]["detail"] == "The flame leans."
+
         crowded = dict(mill)
         crowded["threads"] = [
             {"id": f"t{i}", "name": f"Thread {i}", "status": "open", "stake": "x"} for i in range(4)

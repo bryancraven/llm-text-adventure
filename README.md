@@ -20,7 +20,7 @@ Labels are part of the tale, not the app. The Skiff says Hull, Charge, Leaks, an
 
 ![The Skiff. Hull 9/12, Charge 4/10, the last berth pressed, and a locker.](docs/ux/the-skiff.png)
 
-While the corner says `sample tale`, a local stand-in is answering The Mill. Any other tale, and a brand-new one, waits for the engine. When the engine is up, the corner reads `muse-spark-1.3-contributor`.
+On The Mill, with the engine down, the corner says `sample tale` and a local stand-in answers. On any other tale the corner says `no engine`: your line stays in the log, and the reply waits. A new tale needs the engine too. When it is up, the corner reads `muse-spark-1.3-contributor`.
 
 ## Run
 

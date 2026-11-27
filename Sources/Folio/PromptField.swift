@@ -35,6 +35,10 @@ struct PromptField: NSViewRepresentable {
         textView.isAutomaticLinkDetectionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
         textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.isAutomaticTextCompletionEnabled = false
+        if #available(macOS 15.2, *) {
+            textView.writingToolsBehavior = .none
+        }
         textView.focusRingType = .none
         textView.isEditable = true
         textView.isSelectable = true

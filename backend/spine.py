@@ -282,7 +282,8 @@ def render_instructions(flow: dict, opening: bool) -> str:
   "health_max": 1,
   "stamina": 0,
   "stamina_max": 1,
-  "inventory": [{"id": "stable-id", "name": "Name", "detail": "one line", "note": null}],
+  "item_updates": [{"id": "stable-id", "name": "Name", "detail": "one line", "note": null}],
+  "drop_items": [],
   "thread_updates": [{"id": "stable-id", "name": "Name", "status": "open", "stake": "why it matters"}],
   "new_facts": [],
   "drop_facts": [],
@@ -323,7 +324,7 @@ def render_instructions(flow: dict, opening: bool) -> str:
             flow["cast_hint"],
             flow["pressure_hint"],
             "Change the vitals only when the action spends or restores them, and keep them inside their maximums.",
-            "Keep what is carried unless the action takes, drops, or changes it.",
+            "Carried things stay until you change them. item_updates adds or revises. drop_items removes by id. An item you do not mention is still carried.",
             "Set illustrate true on an arrival, a look, or a real change of scene. Leave it false when the player examines something carried, rests, or asks for help.",
             "image_prompt is a new plate. image_edit is only the change when a plate of this same place already exists.",
             shape,
@@ -415,6 +416,33 @@ def render_turn_input(session: dict, action: str, flow: dict) -> str:
     return "\n".join(message["content"] for message in turn_messages(session, action, flow))
 
 
+def apply_inventory(existing: list, updates, drops) -> list:
+    """Omitted items stay. drop_items is the only way out of the pack."""
+    items = normalize_inventory(existing, [])
+    by_id = {item["id"]: dict(item) for item in items}
+    order = [item["id"] for item in items]
+    dropped = {slug(str(item)) for item in (drops or []) if str(item).strip()}
+    for update in updates or []:
+        if not isinstance(update, dict):
+            continue
+        name = str(update.get("name") or "").strip()
+        ident = slug(str(update.get("id") or name))
+        if not ident or ident in dropped:
+            continue
+        item = by_id.get(ident, {"id": ident, "name": name or ident, "detail": "", "note": None})
+        if name:
+            item["name"] = name
+        if str(update.get("detail") or "").strip():
+            item["detail"] = str(update["detail"]).strip()
+        if "note" in update:
+            note = update.get("note")
+            item["note"] = str(note).strip() if note not in (None, "") else None
+        if ident not in by_id:
+            order.append(ident)
+        by_id[ident] = item
+    return [by_id[ident] for ident in order if ident not in dropped]
+
+
 def apply_turn(session: dict, parsed: dict, flow: dict) -> dict:
     updated = dict(session)
     place = dict(session.get("place") or {})
@@ -432,9 +460,10 @@ def apply_turn(session: dict, parsed: dict, flow: dict) -> dict:
         "stamina": _bounded(parsed.get("stamina", vitals.get("stamina")), int(vitals.get("stamina") or 0), 0, stamina_max),
         "stamina_max": stamina_max,
     }
-    inventory = parsed.get("inventory")
-    if isinstance(inventory, list) and inventory:
-        updated["inventory"] = normalize_inventory(inventory, session.get("inventory") or [])
+    updates = parsed.get("item_updates")
+    if not isinstance(updates, list):
+        updates = parsed.get("inventory") if isinstance(parsed.get("inventory"), list) else []
+    updated["inventory"] = apply_inventory(session.get("inventory") or [], updates, parsed.get("drop_items"))
     updated["threads"] = apply_threads(
         session.get("threads") or [],
         parsed.get("thread_updates"),

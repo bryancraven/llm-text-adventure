@@ -8,7 +8,34 @@ struct Composer: View {
         return min(110, max(26, CGFloat(lines) * 22))
     }
 
+    private var showsNote: Bool {
+        guard let note = store.statusNote else { return false }
+        return !note.isEmpty && !store.isListening
+    }
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if showsNote, let note = store.statusNote {
+                Text(note)
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.mist)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 36)
+                    .padding(.top, 10)
+            }
+            prompt
+        }
+        .background(Theme.ink)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(store.promptFocused ? Theme.wick.opacity(0.85) : Theme.line)
+                .frame(height: 1)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(store.screen == .library ? "New tale" : "Your action")
+    }
+
+    private var prompt: some View {
         HStack(alignment: .top, spacing: 12) {
             Text(">")
                 .font(Theme.mono(16))
@@ -37,15 +64,7 @@ struct Composer: View {
             }
         }
         .padding(.horizontal, 36)
-        .padding(.top, 14)
+        .padding(.top, showsNote ? 8 : 14)
         .padding(.bottom, 16)
-        .background(Theme.ink)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(store.promptFocused ? Theme.wick.opacity(0.85) : Theme.line)
-                .frame(height: 1)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Your action")
     }
 }

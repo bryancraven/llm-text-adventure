@@ -48,13 +48,19 @@ private struct TitleBar: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Button("Folio") {
+            Button {
                 store.showLibrary()
+            } label: {
+                Text("Folio")
+                    .font(Theme.chrome(13, weight: .medium))
+                    .foregroundStyle(Theme.mist)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .font(Theme.chrome(13, weight: .medium))
-            .foregroundStyle(Theme.mist)
+            .accessibilityLabel("All tales")
             .help("Back to the tales on disk")
+            .zIndex(1)
             Rectangle()
                 .fill(Theme.line)
                 .frame(width: 1, height: 14)
