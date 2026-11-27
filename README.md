@@ -46,7 +46,7 @@ An engine failure is a note above the prompt. It is not written into the tale.
 make run
 ```
 
-That opens the shell on `sessions/` in this repo. Opening Folio also starts the engine, using `withmeta` from your login shell. The app never reads `MODEL_API_KEY`. The corner says `starting` while that comes up, then `muse-spark-1.3-contributor`.
+That opens the shell on `sessions/` in this repo. Opening Folio also starts the engine, using `withmeta` from your login shell. The app never reads `MODEL_API_KEY`. The corner says `starting` while that comes up, then `muse-spark-1.3-contributor`. Quitting Folio, or closing the window, stops that engine. A program that is not this tale engine is left running.
 
 You can still start the engine yourself:
 

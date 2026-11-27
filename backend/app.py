@@ -12,6 +12,7 @@ import base64
 import json
 import os
 import re
+import signal
 import sys
 import urllib.error
 import urllib.request
@@ -464,6 +465,11 @@ def main() -> None:
     print(f"folio engine on http://{HOST}:{PORT}", flush=True)
     print(f"text model: {TEXT_MODEL}", flush=True)
     print(f"image model: {IMAGE_MODEL}", flush=True)
+
+    def stop(signum, _frame) -> None:
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, stop)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

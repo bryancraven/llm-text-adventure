@@ -18,6 +18,39 @@ enum EngineLauncher {
         process.standardError = FileHandle.nullDevice
         try? process.run()
     }
+
+    /// Stop the engine this app started. A process that is not backend/app.py is left alone.
+    static func stop() {
+        let pidFile = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Logs/Folio/engine.pid")
+        guard let text = try? String(contentsOf: pidFile, encoding: .utf8),
+              let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              pid > 0
+        else { return }
+        let command = processCommand(pid)
+        guard command.contains("backend/app.py") else { return }
+        kill(pid, SIGTERM)
+        for _ in 0..<20 where kill(pid, 0) == 0 {
+            usleep(100_000)
+        }
+        if kill(pid, 0) == 0 {
+            kill(pid, SIGKILL)
+        }
+        try? FileManager.default.removeItem(at: pidFile)
+    }
+
+    private static func processCommand(_ pid: Int32) -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/ps")
+        process.arguments = ["-p", String(pid), "-o", "command="]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return "" }
+        process.waitUntilExit()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        return String(data: data, encoding: .utf8) ?? ""
+    }
 }
 
 @main
@@ -52,5 +85,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        EngineLauncher.stop()
     }
 }
