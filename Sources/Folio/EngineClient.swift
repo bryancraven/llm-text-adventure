@@ -36,6 +36,11 @@ struct EngineClient: Narrator {
         probed = (false, Date())
     }
 
+    @MainActor
+    static func forgetProbe() {
+        probed = nil
+    }
+
     private static func probe() async -> Bool {
         var request = URLRequest(url: root.appendingPathComponent("health"))
         request.httpMethod = "GET"

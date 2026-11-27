@@ -41,6 +41,7 @@ struct ContentView: View {
         .background(WindowChrome(title: store.screen == .library ? "Tales" : store.session.title))
         .preferredColorScheme(.dark)
         .task {
+            _ = await store.prepareEngine()
             await store.refreshLink()
             store.focusTick += 1
         }

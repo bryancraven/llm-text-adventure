@@ -46,13 +46,15 @@ An engine failure is a note above the prompt. It is not written into the tale.
 make run
 ```
 
-That opens the shell on `sessions/` in this repo. For a model:
+That opens the shell on `sessions/` in this repo. Opening Folio also starts the engine, using `withmeta` from your login shell. The app never reads `MODEL_API_KEY`. The corner says `starting` while that comes up, then `muse-spark-1.3-contributor`.
+
+You can still start the engine yourself:
 
 ```bash
 withmeta python3 backend/app.py
 ```
 
-`make engine` is the same command. The key stays in that process. The app never reads `MODEL_API_KEY`.
+`make engine` is the same command.
 
 The narrator is `muse-spark-1.3-contributor`. Plates are `muse-image-1.0`. The prose returns from `/act`. The picture is a later call to `/plate`.
 

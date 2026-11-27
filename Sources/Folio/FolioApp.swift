@@ -1,5 +1,24 @@
 import AppKit
+import Foundation
 import SwiftUI
+
+enum EngineLauncher {
+    static func start() {
+        let root = TaleLibrary.directory().deletingLastPathComponent()
+        let script = root.appendingPathComponent("scripts/start-engine.zsh")
+        guard FileManager.default.isExecutableFile(atPath: script.path)
+            || FileManager.default.fileExists(atPath: script.path)
+        else { return }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        process.arguments = [script.path]
+        process.currentDirectoryURL = root
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try? process.run()
+    }
+}
 
 @main
 struct FolioApp: App {

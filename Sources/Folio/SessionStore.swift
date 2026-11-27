@@ -43,8 +43,25 @@ final class SessionStore {
     }
 
     func refreshLink() async {
-        let online = await EngineClient.available()
-        linkLabel = linkText(online: online)
+        linkLabel = linkText(online: await prepareEngine())
+    }
+
+    /// Start the local engine when it is down. The app never sees the API key.
+    func prepareEngine() async -> Bool {
+        if await EngineClient.available() {
+            return true
+        }
+        linkLabel = "starting"
+        EngineLauncher.start()
+        for _ in 0..<40 {
+            try? await Task.sleep(for: .milliseconds(250))
+            EngineClient.forgetProbe()
+            if await EngineClient.available() {
+                return true
+            }
+        }
+        EngineClient.noteOffline()
+        return false
     }
 
     var beatLabel: String {
@@ -120,9 +137,8 @@ final class SessionStore {
         libraryError = nil
         pending?.cancel()
         pending = Task {
-            guard await EngineClient.available() else {
-                EngineClient.noteOffline()
-                libraryError = "The engine is not running. Start it with withmeta python3 backend/app.py"
+            guard await prepareEngine() else {
+                libraryError = "The engine did not start. Folio looks for withmeta in your login shell."
                 linkLabel = "no engine"
                 return
             }
@@ -144,7 +160,7 @@ final class SessionStore {
                 guard !Task.isCancelled else { return }
                 draft = premise
                 libraryError = (error as? LocalizedError)?.errorDescription
-                    ?? "The engine is not running. Start it with withmeta python3 backend/app.py"
+                    ?? "The engine did not start. Folio looks for withmeta in your login shell."
                 linkLabel = "no engine"
                 isListening = false
                 focusTick += 1
@@ -167,7 +183,7 @@ final class SessionStore {
         let taleID = session.id
         pending?.cancel()
         pending = Task {
-            let online = await EngineClient.available()
+            let online = await prepareEngine()
             linkLabel = linkText(online: online)
             do {
                 let next: AdventureSession
@@ -182,7 +198,7 @@ final class SessionStore {
                 } else {
                     guard !Task.isCancelled else { return }
                     session = basis
-                    statusNote = "The engine is not running. Start it with withmeta python3 backend/app.py"
+                    statusNote = "The engine did not start. Folio looks for withmeta in your login shell."
                     persist()
                     isListening = false
                     return
