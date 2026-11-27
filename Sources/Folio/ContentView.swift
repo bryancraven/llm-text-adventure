@@ -6,21 +6,33 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TitleBar(title: store.session.title, link: store.linkLabel)
+            TitleBar(
+                title: store.screen == .library ? "Tales" : store.session.title,
+                link: store.linkLabel
+            )
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    StoryColumn()
+                    if store.screen == .library {
+                        LibraryView()
+                    } else {
+                        StoryColumn()
+                    }
                     Composer()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                RailView()
-                    .frame(width: 308)
+                if store.screen == .library {
+                    LibraryRail()
+                        .frame(width: 308)
+                } else {
+                    RailView()
+                        .frame(width: 308)
+                }
             }
         }
         .background(Theme.ink)
         .frame(minWidth: 960, minHeight: 640)
-        .background(WindowChrome(title: store.session.title))
+        .background(WindowChrome(title: store.screen == .library ? "Tales" : store.session.title))
         .preferredColorScheme(.dark)
         .task {
             await store.refreshLink()
@@ -30,14 +42,19 @@ struct ContentView: View {
 }
 
 private struct TitleBar: View {
+    @Environment(SessionStore.self) private var store
     var title: String
     var link: String
 
     var body: some View {
         HStack(spacing: 14) {
-            Text("Folio")
-                .font(Theme.chrome(13, weight: .medium))
-                .foregroundStyle(Theme.mist)
+            Button("Folio") {
+                store.showLibrary()
+            }
+            .buttonStyle(.plain)
+            .font(Theme.chrome(13, weight: .medium))
+            .foregroundStyle(Theme.mist)
+            .help("Back to the tales on disk")
             Rectangle()
                 .fill(Theme.line)
                 .frame(width: 1, height: 14)

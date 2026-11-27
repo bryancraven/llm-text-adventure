@@ -1,0 +1,13 @@
+{
+  "opening_ask": "A place, a trouble, and who has it.",
+  "voice_hint": "Match the premise. Keep a period tale in its period and a modern one in its tools. Second person, concrete, short.",
+  "label_hint": "Name the shell in this world's words. condition is the vital the body or vessel spends when hurt. reserve is what runs out when you exert. pack is what you carry. threads is the name for live questions. prompt is the line under the cursor. A ship might use hull, charge, locker. A heist might use nerve, wind, kit. A body might use blood, breath, pockets.",
+  "thread_hint": "A thread is a live question with a stake, not a checklist. Status is open, pressed, quiet, or done. Prefer few. Do not drop a thread you were not told to close. Add one only when the turn opened a real question.",
+  "fact_hint": "A fact is now true. Later turns must not contradict the list. Add a fact only when this turn made it true. Drop one only when it stopped being true.",
+  "cast_hint": "People who already exist. Do not rename them or invent a second person for the same role. Add someone only when the turn put them in the world.",
+  "pressure_hint": "One sentence of what is tightening. Leave the previous sentence if this turn did not change the pressure.",
+  "max_open_threads": 4,
+  "max_facts": 12,
+  "max_cast": 8,
+  "style": "Wide illustrated-novel plate, painterly and restrained, no readable text, no letters, no captions."
+}

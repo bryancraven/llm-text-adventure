@@ -6,6 +6,20 @@ struct StoryColumn: View {
     @State private var beatContentHeight: CGFloat = 360
 
     var body: some View {
+        if store.session.history.isEmpty {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    NowMarker(listening: store.isListening)
+                    BeatBody(turn: store.session.current)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            storySplit
+        }
+    }
+
+    private var storySplit: some View {
         GeometryReader { geo in
             let marker: CGFloat = 36
             let maxBeat = min(560, geo.size.height * 0.68)
@@ -58,22 +72,25 @@ private struct HistoryList: View {
                         HistoryTurn(turn: turn)
                             .id(turn.id)
                     }
+                    Color.clear
+                        .frame(height: 4)
+                        .id("history-end")
                 }
                 .padding(.horizontal, 36)
                 .padding(.top, 22)
-                .padding(.bottom, 20)
+                .padding(.bottom, 12)
                 .frame(maxWidth: .infinity, minHeight: viewport, alignment: .bottomLeading)
             }
             .defaultScrollAnchor(.bottom)
             .onAppear { scrollToEnd(proxy) }
             .onChange(of: turns.last?.id) { scrollToEnd(proxy) }
+            .onChange(of: viewport) { scrollToEnd(proxy) }
         }
     }
 
     private func scrollToEnd(_ proxy: ScrollViewProxy) {
-        guard let id = turns.last?.id else { return }
         DispatchQueue.main.async {
-            proxy.scrollTo(id, anchor: .bottom)
+            proxy.scrollTo("history-end", anchor: .bottom)
         }
     }
 }

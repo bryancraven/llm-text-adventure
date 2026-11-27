@@ -1,0 +1,99 @@
+"""Startup and spine checks that do not call Muse."""
+
+import json
+import tempfile
+from pathlib import Path
+
+import spine
+
+
+def main() -> None:
+    flow = spine.load_flow()
+    assert "place" in flow["opening_ask"].lower()
+
+    with tempfile.TemporaryDirectory() as raw:
+        folder = Path(raw)
+        assert spine.list_tales(folder) == []
+
+        mill = {
+            "id": "the-mill",
+            "title": "The Mill",
+            "premise": "A still wheel and a map that lost its river.",
+            "voice": "quiet",
+            "labels": spine.DEFAULT_LABELS,
+            "place": {"name": "The mill house", "note": "dusk"},
+            "vitals": {"health": 18, "health_max": 24, "stamina": 11, "stamina_max": 20},
+            "inventory": [],
+            "threads": [
+                {"id": "missing-river", "name": "The missing river", "status": "open", "stake": "The river was torn out."}
+            ],
+            "facts": ["The wheel is stopped."],
+            "cast": [],
+            "pressure": "Night has been sent for.",
+            "turns": [{"kind": "narrator", "text": "The wheel is still."}],
+        }
+        spine.save_tale(mill, folder)
+        found = spine.list_tales(folder)
+        assert [item["id"] for item in found] == ["the-mill"], found
+
+        skiff = {
+            "id": "the-skiff",
+            "title": "The Skiff",
+            "premise": "A courier boat with one berth left.",
+            "labels": {"condition": "Hull", "reserve": "Charge", "pack": "Locker", "threads": "Leaks", "prompt": "Your move.", "empty_pack": "The locker is empty."},
+            "place": {"name": "The cabin", "note": "low power"},
+            "vitals": {"health": 9, "health_max": 12, "stamina": 4, "stamina_max": 10},
+            "threads": [{"id": "last-berth", "name": "The last berth", "status": "pressed", "stake": "The dock goes dark after this orbit."}],
+            "facts": [],
+            "cast": [{"id": "harbor", "name": "Harbor", "note": "Heard, not seen."}],
+            "pressure": "The charge is already thin.",
+            "turns": [{"kind": "narrator", "text": "The cabin ticks."}],
+        }
+        spine.save_tale(skiff, folder)
+        assert {item["id"] for item in spine.list_tales(folder)} == {"the-mill", "the-skiff"}
+
+        prompt = spine.render_turn_input(skiff, "look at the locker", flow)
+        assert "Hull" in prompt
+        assert "last-berth" in prompt
+        assert "Harbor" in prompt
+        assert "look at the locker" in prompt
+
+        patched = spine.apply_turn(
+            mill,
+            {
+                "narration": "You climb.",
+                "health": 99,
+                "thread_updates": [
+                    {"id": "the-wick", "name": "The trimmed wick", "status": "open", "stake": "Someone was here."}
+                ],
+                "new_facts": ["The stair complains."],
+                "cast_updates": [{"id": "miller", "name": "The miller", "note": "Absent."}],
+            },
+            flow,
+        )
+        assert patched["vitals"]["health"] == 24
+        assert {thread["id"] for thread in patched["threads"]} == {"missing-river", "the-wick"}
+        assert "The wheel is stopped." in patched["facts"]
+        assert "The stair complains." in patched["facts"]
+        assert patched["cast"][0]["id"] == "miller"
+        assert patched["pressure"] == "Night has been sent for."
+
+        crowded = dict(mill)
+        crowded["threads"] = [
+            {"id": f"t{i}", "name": f"Thread {i}", "status": "open", "stake": "x"} for i in range(4)
+        ]
+        held = spine.apply_turn(
+            crowded,
+            {"thread_updates": [{"id": "extra", "name": "Extra", "status": "open", "stake": "too many"}]},
+            flow,
+        )
+        extra = next(thread for thread in held["threads"] if thread["id"] == "extra")
+        assert extra["status"] == "quiet"
+        assert all(thread["status"] == "open" for thread in held["threads"] if thread["id"] != "extra")
+
+    print("spine ok")
+    print(json.dumps({"opening_ask": flow["opening_ask"], "tales_on_disk": [item["id"] for item in spine.list_tales()]}, indent=2))
+
+
+if __name__ == "__main__":
+    main()

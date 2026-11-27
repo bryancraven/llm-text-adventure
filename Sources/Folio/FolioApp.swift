@@ -15,8 +15,8 @@ struct FolioApp: App {
         .defaultSize(width: 1180, height: 780)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Restart Sample Tale") {
-                    store.restart()
+                Button("All Tales") {
+                    store.showLibrary()
                 }
                 .keyboardShortcut("n", modifiers: .command)
             }

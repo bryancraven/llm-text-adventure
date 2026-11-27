@@ -25,14 +25,14 @@ struct RailView: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 TickMeter(
-                    label: "Health",
+                    label: store.session.labels.condition,
                     value: store.session.vitals.health,
                     total: store.session.vitals.healthMax,
                     tint: Theme.sage,
                     reduceMotion: reduceMotion
                 )
                 TickMeter(
-                    label: "Stamina",
+                    label: store.session.labels.reserve,
                     value: store.session.vitals.stamina,
                     total: store.session.vitals.staminaMax,
                     tint: Theme.dusk,
@@ -44,7 +44,41 @@ struct RailView: View {
 
             rule
 
-            Text("Pack")
+            let liveThreads = store.session.threads.filter(\.isLive)
+            if !liveThreads.isEmpty {
+                Text(store.session.labels.threads)
+                    .font(Theme.chrome(13))
+                    .foregroundStyle(Theme.mist)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 16)
+                    .padding(.bottom, 6)
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(liveThreads) { thread in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(thread.name)
+                                    .font(Theme.mono(13))
+                                    .foregroundStyle(Theme.command)
+                                Spacer(minLength: 8)
+                                Text(thread.status)
+                                    .font(Theme.mono(11))
+                                    .foregroundStyle(thread.status == "pressed" ? Theme.wick : Theme.mist)
+                            }
+                            if !thread.stake.isEmpty {
+                                Text(thread.stake)
+                                    .font(Theme.chrome(12))
+                                    .foregroundStyle(Theme.mist)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 8)
+                rule
+            }
+
+            Text(store.session.labels.pack)
                 .font(Theme.chrome(13))
                 .foregroundStyle(Theme.mist)
                 .padding(.horizontal, 20)
@@ -54,7 +88,7 @@ struct RailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     if store.session.inventory.isEmpty {
-                        Text("You are carrying nothing.")
+                        Text(store.session.labels.emptyPack)
                             .font(Theme.chrome(13))
                             .foregroundStyle(Theme.mist)
                             .padding(.horizontal, 8)

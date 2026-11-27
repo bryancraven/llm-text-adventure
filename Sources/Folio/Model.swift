@@ -36,6 +36,57 @@ struct Place: Equatable, Sendable, Codable {
     var note: String
 }
 
+struct ShellLabels: Equatable, Sendable, Codable {
+    var condition: String = "Health"
+    var reserve: String = "Stamina"
+    var pack: String = "Pack"
+    var threads: String = "Open"
+    var prompt: String = "What do you do?"
+    var emptyPack: String = "You are carrying nothing."
+
+    init() {}
+
+    enum CodingKeys: String, CodingKey {
+        case condition, reserve, pack, threads, prompt
+        case emptyPack = "empty_pack"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        condition = try container.decodeIfPresent(String.self, forKey: .condition) ?? "Health"
+        reserve = try container.decodeIfPresent(String.self, forKey: .reserve) ?? "Stamina"
+        pack = try container.decodeIfPresent(String.self, forKey: .pack) ?? "Pack"
+        threads = try container.decodeIfPresent(String.self, forKey: .threads) ?? "Open"
+        prompt = try container.decodeIfPresent(String.self, forKey: .prompt) ?? "What do you do?"
+        emptyPack = try container.decodeIfPresent(String.self, forKey: .emptyPack) ?? "You are carrying nothing."
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(condition, forKey: .condition)
+        try container.encode(reserve, forKey: .reserve)
+        try container.encode(pack, forKey: .pack)
+        try container.encode(threads, forKey: .threads)
+        try container.encode(prompt, forKey: .prompt)
+        try container.encode(emptyPack, forKey: .emptyPack)
+    }
+}
+
+struct StoryThread: Identifiable, Equatable, Sendable, Codable {
+    var id: String
+    var name: String
+    var status: String
+    var stake: String
+
+    var isLive: Bool { status == "open" || status == "pressed" }
+}
+
+struct Person: Identifiable, Equatable, Sendable, Codable {
+    var id: String
+    var name: String
+    var note: String
+}
+
 struct Turn: Identifiable, Equatable, Sendable {
     enum Kind: Equatable, Sendable {
         case player
@@ -47,14 +98,17 @@ struct Turn: Identifiable, Equatable, Sendable {
     var text: String
     /// Bundled plate name, without an extension.
     var plate: String?
+    /// Path relative to the tale folder, such as plates/<id>.img.
+    var plateFile: String?
     /// Image bytes from the local engine. The API key never travels with them.
     var plateData: Data?
 
-    init(id: UUID = UUID(), kind: Kind, text: String, plate: String? = nil, plateData: Data? = nil) {
+    init(id: UUID = UUID(), kind: Kind, text: String, plate: String? = nil, plateFile: String? = nil, plateData: Data? = nil) {
         self.id = id
         self.kind = kind
         self.text = text
         self.plate = plate
+        self.plateFile = plateFile
         self.plateData = plateData
     }
 
@@ -64,10 +118,18 @@ struct Turn: Identifiable, Equatable, Sendable {
 }
 
 struct AdventureSession: Equatable, Sendable {
+    var id: String = "the-mill"
     var title: String
+    var premise: String = ""
+    var voice: String = ""
+    var labels: ShellLabels = ShellLabels()
     var place: Place
     var vitals: Vitals
     var inventory: [Item]
+    var threads: [StoryThread] = []
+    var facts: [String] = []
+    var cast: [Person] = []
+    var pressure: String = ""
     var turns: [Turn]
     /// Muse Image response to chain the next plate from. Not an API key.
     var imageResponseId: String? = nil

@@ -15,7 +15,19 @@ import re
 import sys
 import urllib.error
 import urllib.request
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from spine import (
+    apply_turn,
+    load_flow,
+    render_instructions,
+    render_turn_input,
+    save_tale,
+    session_from_opening,
+    sessions_dir,
+    unique_id,
+)
 
 HOST = "127.0.0.1"
 PORT = 8787
@@ -23,34 +35,8 @@ TEXT_MODEL = "muse-spark-1.3-contributor"
 IMAGE_MODEL = "muse-image-1.0"
 API_ROOT = "https://api.meta.ai/v1"
 
-INSTRUCTIONS = """You are the narrator of a text adventure played in a reading shell.
-The shell already shows place, health, stamina, and inventory. Do not recite those as a list.
-Reply with one JSON object and no other text. Use this shape:
-{
-  "narration": "second-person prose, one or two short paragraphs",
-  "place_name": "where the player is now",
-  "place_note": "a short qualifier such as ground floor, dusk",
-  "health": 0,
-  "health_max": 1,
-  "stamina": 0,
-  "stamina_max": 1,
-  "inventory": [{"id": "stable-id", "name": "Name", "detail": "one line", "note": null}],
-  "illustrate": false,
-  "image_prompt": "a scene for a painter when illustrate is true, otherwise empty",
-  "image_edit": "only what changed, when a plate of this same place already exists, otherwise empty"
-}
-Change health and stamina only when the action spends or restores them, and keep them inside their maximums.
-Keep inventory stable unless the action takes, drops, or changes something carried.
-Set illustrate true when the player arrives, looks around, or the scene changes enough to deserve a new picture.
-Set illustrate false for examining a carried item, resting, or asking for help.
-image_prompt describes the place. The picture contains no words, letters, captions, or signs.
-"""
-
-STYLE = (
-    "Wide illustrated-novel plate, painterly and restrained, "
-    "muted browns and dusk light, no people unless the prompt names one, "
-    "no readable text, no letters, no captions."
-)
+def plate_style() -> str:
+    return str(load_flow().get("style") or "Wide illustrated-novel plate, no readable text.")
 
 
 class MuseError(Exception):
@@ -174,44 +160,27 @@ def image_bytes(body: dict) -> bytes | None:
     return None
 
 
-def narrate(session: dict, action: str) -> dict:
-    state = {
-        "title": session.get("title"),
-        "place": session.get("place"),
-        "vitals": session.get("vitals"),
-        "inventory": session.get("inventory"),
-        "turns": session.get("turns") or [],
-        "action": action,
-        "has_plate": bool(session.get("image_response_id")),
-    }
+def narrate(session: dict, action: str) -> tuple[dict, dict]:
+    flow = load_flow()
     body = post_model(
         "/responses",
         {
             "model": TEXT_MODEL,
-            "instructions": INSTRUCTIONS,
-            "input": json.dumps(state, ensure_ascii=False),
+            "instructions": render_instructions(flow, opening=False),
+            "input": render_turn_input(session, action, flow),
         },
         timeout=90,
     )
     parsed = parse_tale(output_text(body)) or {}
-    vitals = session.get("vitals") or {}
-    place = session.get("place") or {}
-    health_max = as_int(parsed.get("health_max", vitals.get("health_max")), int(vitals.get("health_max") or 1), 1, 999)
-    stamina_max = as_int(parsed.get("stamina_max", vitals.get("stamina_max")), int(vitals.get("stamina_max") or 1), 1, 999)
+    updated = apply_turn(session, parsed, flow)
     narration = str(parsed.get("narration") or output_text(body) or "Nothing answers.").strip()
-    return {
+    beat = {
         "narration": narration,
-        "place_name": str(parsed.get("place_name") or place.get("name") or "Here").strip(),
-        "place_note": str(parsed.get("place_note") or place.get("note") or "").strip(),
-        "health": as_int(parsed.get("health", vitals.get("health")), int(vitals.get("health") or 0), 0, health_max),
-        "health_max": health_max,
-        "stamina": as_int(parsed.get("stamina", vitals.get("stamina")), int(vitals.get("stamina") or 0), 0, stamina_max),
-        "stamina_max": stamina_max,
-        "inventory": normalize_items(parsed.get("inventory"), session.get("inventory") or []),
         "illustrate": bool(parsed.get("illustrate")),
         "image_prompt": str(parsed.get("image_prompt") or "").strip(),
         "image_edit": str(parsed.get("image_edit") or "").strip(),
     }
+    return updated, beat
 
 
 def illustrate(tale: dict, previous_id: str | None, same_place: bool) -> tuple[bytes | None, str | None]:
@@ -219,7 +188,7 @@ def illustrate(tale: dict, previous_id: str | None, same_place: bool) -> tuple[b
         return None, previous_id
     edit = tale["image_edit"]
     if previous_id and same_place and edit:
-        prompt = f"{edit} {STYLE}"
+        prompt = f"{edit} {plate_style()}"
         payload = {
             "model": IMAGE_MODEL,
             "previous_response_id": previous_id,
@@ -227,7 +196,7 @@ def illustrate(tale: dict, previous_id: str | None, same_place: bool) -> tuple[b
         }
     else:
         scene = tale["image_prompt"] or tale["narration"]
-        prompt = f"{scene} {STYLE}"
+        prompt = f"{scene} {plate_style()}"
         payload = {"model": IMAGE_MODEL, "input": prompt}
     body = post_model("/responses", payload, timeout=150)
     picture = image_bytes(body)
@@ -235,34 +204,81 @@ def illustrate(tale: dict, previous_id: str | None, same_place: bool) -> tuple[b
     return picture, response_id
 
 
+def public_tale(session: dict, narration: str, plate: bytes | None, image_id: str | None) -> dict:
+    session = dict(session)
+    if not session.get("id"):
+        session["id"] = unique_id(str(session.get("title") or "tale"))
+    turn_id = str(uuid.uuid4())
+    turn = {"id": turn_id, "kind": "narrator", "text": narration, "plate": None, "plate_file": None}
+    if plate:
+        plates = sessions_dir() / str(session["id"]) / "plates"
+        plates.mkdir(parents=True, exist_ok=True)
+        filename = f"{turn_id}.img"
+        (plates / filename).write_bytes(plate)
+        turn["plate_file"] = f"plates/{filename}"
+    session["image_response_id"] = image_id
+    session["turns"] = list(session.get("turns") or []) + [turn]
+    save_tale(session)
+    if plate:
+        session["plate_base64"] = base64.b64encode(plate).decode("ascii")
+    return session
+
+
 def act(payload: dict) -> dict:
     action = str(payload.get("action") or "").strip()
     if not action:
         raise MuseError("Say what you do.")
-    tale = narrate(payload, action)
-    place = payload.get("place") or {}
-    previous_place = str(place.get("name") or "")
-    same_place = tale["place_name"] == previous_place
+    updated, beat = narrate(payload, action)
+    previous_place = str((payload.get("place") or {}).get("name") or "")
+    same_place = str((updated.get("place") or {}).get("name") or "") == previous_place
     previous_id = payload.get("image_response_id")
     if not isinstance(previous_id, str) or not previous_id.startswith("resp_"):
         previous_id = None
     try:
-        plate, image_id = illustrate(tale, previous_id, same_place)
+        plate, image_id = illustrate(beat, previous_id, same_place)
     except MuseError:
         plate, image_id = None, previous_id
     return {
-        "narration": tale["narration"],
-        "place": {"name": tale["place_name"], "note": tale["place_note"]},
-        "vitals": {
-            "health": tale["health"],
-            "health_max": tale["health_max"],
-            "stamina": tale["stamina"],
-            "stamina_max": tale["stamina_max"],
-        },
-        "inventory": tale["inventory"],
+        "narration": beat["narration"],
+        "place": updated.get("place") or {"name": "Here", "note": ""},
+        "vitals": updated.get("vitals") or {},
+        "inventory": updated.get("inventory") or [],
+        "threads": updated.get("threads") or [],
+        "facts": updated.get("facts") or [],
+        "cast": updated.get("cast") or [],
+        "pressure": updated.get("pressure") or "",
         "plate_base64": base64.b64encode(plate).decode("ascii") if plate else None,
         "image_response_id": image_id,
     }
+
+
+def create_tale(premise: str) -> dict:
+    premise = premise.strip()
+    if not premise:
+        raise MuseError("Say what the tale is, in one line.")
+    flow = load_flow()
+    body = post_model(
+        "/responses",
+        {
+            "model": TEXT_MODEL,
+            "instructions": render_instructions(flow, opening=True),
+            "input": f"PREMISE\n{premise}",
+        },
+        timeout=90,
+    )
+    parsed = parse_tale(output_text(body)) or {}
+    if not str(parsed.get("narration") or "").strip():
+        parsed["narration"] = output_text(body) or premise
+    tale = session_from_opening(premise, parsed, flow)
+    narration = tale.pop("narration") or premise
+    image_prompt = tale.pop("image_prompt") or narration
+    tale["turns"] = []
+    beat = {"narration": narration, "illustrate": True, "image_prompt": image_prompt, "image_edit": ""}
+    try:
+        plate, image_id = illustrate(beat, None, False)
+    except MuseError:
+        plate, image_id = None, None
+    return public_tale(tale, narration, plate, image_id)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -283,7 +299,8 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     def do_POST(self) -> None:
-        if self.path.split("?", 1)[0] != "/act":
+        path = self.path.split("?", 1)[0]
+        if path not in {"/act", "/tales"}:
             self._send(404, {"error": "not found"})
             return
         length = int(self.headers.get("Content-Length", "0") or 0)
@@ -299,7 +316,10 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, {"error": "The turn could not be read."})
             return
         try:
-            self._send(200, act(payload))
+            if path == "/tales":
+                self._send(200, create_tale(str(payload.get("premise") or "")))
+            else:
+                self._send(200, act(payload))
         except MuseError as error:
             self._send(502, {"error": error.message})
 

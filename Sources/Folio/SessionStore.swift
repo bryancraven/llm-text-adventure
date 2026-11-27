@@ -1,6 +1,11 @@
 import Foundation
 import Observation
 
+enum ShellScreen: Equatable {
+    case library
+    case playing
+}
+
 protocol Narrator: Sendable {
     func respond(to input: String, session: AdventureSession) async -> AdventureSession
 }
@@ -14,6 +19,11 @@ final class SessionStore {
     var promptFocused = false
     var focusTick = 0
     var linkLabel = "sample tale"
+    var screen: ShellScreen = .library
+    var catalog: [TaleSummary] = []
+    var openingAsk = "A place, a trouble, and who has it."
+    var libraryError: String?
+    var libraryPath = ""
 
     private let sample = SampleNarrator()
     private let engine = EngineClient()
@@ -24,6 +34,9 @@ final class SessionStore {
 
     init(session: AdventureSession = .mill()) {
         self.session = session
+        libraryPath = TaleLibrary.directory().path
+        openingAsk = TaleLibrary.openingAsk()
+        catalog = TaleLibrary.summaries()
     }
 
     func refreshLink() async {
@@ -38,6 +51,66 @@ final class SessionStore {
     }
 
     func submit() {
+        if screen == .library {
+            beginTale()
+        } else {
+            act()
+        }
+    }
+
+    func showLibrary() {
+        if screen == .playing {
+            TaleLibrary.save(session)
+        }
+        pending?.cancel()
+        isListening = false
+        draft = ""
+        libraryError = nil
+        catalog = TaleLibrary.summaries()
+        screen = .library
+        focusTick += 1
+    }
+
+    func openTale(_ id: String) {
+        guard let loaded = TaleLibrary.load(id: id) else {
+            libraryError = "That tale could not be read."
+            return
+        }
+        session = loaded
+        draft = ""
+        libraryError = nil
+        screen = .playing
+        focusTick += 1
+    }
+
+    private func beginTale() {
+        let premise = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !premise.isEmpty, !isListening else { return }
+        draft = ""
+        libraryError = nil
+        isListening = true
+        pending?.cancel()
+        pending = Task {
+            do {
+                let created = try await EngineClient.create(premise: premise)
+                TaleLibrary.save(created)
+                guard !Task.isCancelled else { return }
+                session = created
+                catalog = TaleLibrary.summaries()
+                screen = .playing
+                linkLabel = "muse-spark-1.3-contributor"
+                isListening = false
+                focusTick += 1
+            } catch {
+                guard !Task.isCancelled else { return }
+                libraryError = (error as? LocalizedError)?.errorDescription ?? "The engine did not answer."
+                linkLabel = "sample tale"
+                isListening = false
+            }
+        }
+    }
+
+    private func act() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isListening else { return }
         draft = ""
@@ -47,15 +120,30 @@ final class SessionStore {
         session.turns.append(Turn(kind: .player, text: text))
         isListening = true
         let basis = session
+        let taleID = session.id
         pending?.cancel()
         pending = Task {
             let online = await EngineClient.available()
             linkLabel = online ? "muse-spark-1.3-contributor" : "sample tale"
-            let next = online
-                ? await engine.respond(to: text, session: basis)
-                : await sample.respond(to: text, session: basis)
+            let next: AdventureSession
+            if online {
+                next = await engine.respond(to: text, session: basis)
+            } else if taleID == "the-mill" {
+                next = await sample.respond(to: text, session: basis)
+            } else {
+                var offline = basis
+                offline.turns.append(
+                    Turn(
+                        kind: .narrator,
+                        text: "The engine is not running. Start it with withmeta python3 backend/app.py"
+                    )
+                )
+                next = offline
+            }
             guard !Task.isCancelled else { return }
             session = next
+            TaleLibrary.save(session)
+            catalog = TaleLibrary.summaries()
             isListening = false
         }
     }

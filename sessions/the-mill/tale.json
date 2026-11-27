@@ -1,0 +1,103 @@
+{
+  "id": "the-mill",
+  "title": "The Mill",
+  "premise": "A still waterwheel at dusk, a torn map, and a key for a lock you have not found.",
+  "voice": "Quiet, second person, no jokes. The mill keeps its own counsel.",
+  "labels": {
+    "condition": "Health",
+    "reserve": "Stamina",
+    "pack": "Pack",
+    "threads": "Open",
+    "prompt": "What do you do?",
+    "empty_pack": "You are carrying nothing."
+  },
+  "place": {
+    "name": "The mill house",
+    "note": "ground floor, dusk"
+  },
+  "vitals": {
+    "health": 18,
+    "health_max": 24,
+    "stamina": 11,
+    "stamina_max": 20
+  },
+  "inventory": [
+    {
+      "id": "lantern",
+      "name": "Lantern",
+      "detail": "Cracked glass, wick recently trimmed.",
+      "note": "lit"
+    },
+    {
+      "id": "iron-key",
+      "name": "Iron key",
+      "detail": "Cold, and cut for a lock you have not found.",
+      "note": null
+    },
+    {
+      "id": "torn-map",
+      "name": "Torn map",
+      "detail": "A road, a wheel, and a river that ends in a tear.",
+      "note": null
+    }
+  ],
+  "threads": [
+    {
+      "id": "missing-river",
+      "name": "The missing river",
+      "status": "open",
+      "stake": "The map's river was torn out on purpose."
+    },
+    {
+      "id": "trimmed-wick",
+      "name": "The trimmed wick",
+      "status": "open",
+      "stake": "Someone prepared this lantern not long ago."
+    }
+  ],
+  "facts": [
+    "The wheel is stopped, and the stream still moves.",
+    "The lantern wick was trimmed recently.",
+    "The iron key fits no lock in the room."
+  ],
+  "cast": [],
+  "pressure": "Night is not here, but it has been sent for.",
+  "image_response_id": null,
+  "turns": [
+    {
+      "id": "7c1a0a4e-1b2e-4a1a-9a11-100000000001",
+      "kind": "player",
+      "text": "The mill door sticks, then gives. I step inside.",
+      "plate": null,
+      "plate_file": null
+    },
+    {
+      "id": "7c1a0a4e-1b2e-4a1a-9a11-100000000002",
+      "kind": "narrator",
+      "text": "Flour hangs in the air like weather. The last of the day comes through a broken shutter and lies on the stones. Somewhere above, wood ticks as it cools.",
+      "plate": null,
+      "plate_file": null
+    },
+    {
+      "id": "7c1a0a4e-1b2e-4a1a-9a11-100000000003",
+      "kind": "player",
+      "text": "I light the lantern and set it on the table.",
+      "plate": null,
+      "plate_file": null
+    },
+    {
+      "id": "7c1a0a4e-1b2e-4a1a-9a11-100000000004",
+      "kind": "narrator",
+      "text": "The wick takes. The dark steps back a pace and stays there. Your shadow joins you on the wall, taller than it ought to be.",
+      "plate": null,
+      "plate_file": null
+    },
+    {
+      "id": "7c1a0a4e-1b2e-4a1a-9a11-100000000005",
+      "kind": "narrator",
+      "text": "The wheel outside the window has stopped. The stream still moves, dark as iron, worrying the paddles without turning them. The key in your pocket is cold. The map in your coat has lost the river.",
+      "plate": "mill-dusk",
+      "plate_file": null
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "id": "the-skiff",
+  "title": "The Skiff",
+  "premise": "A courier skiff with one berth left on a dock that goes dark after this orbit.",
+  "voice": "Spare, second person, technical only when the boat is. No heroics.",
+  "labels": {
+    "condition": "Hull",
+    "reserve": "Charge",
+    "pack": "Locker",
+    "threads": "Leaks",
+    "prompt": "Your move.",
+    "empty_pack": "The locker is empty."
+  },
+  "place": {
+    "name": "The cabin",
+    "note": "low power, drifting"
+  },
+  "vitals": {
+    "health": 9,
+    "health_max": 12,
+    "stamina": 4,
+    "stamina_max": 10
+  },
+  "inventory": [
+    {
+      "id": "coil",
+      "name": "Spare coil",
+      "detail": "Warm from the last burn. One use left in it.",
+      "note": null
+    },
+    {
+      "id": "chit",
+      "name": "Berth chit",
+      "detail": "Stamped for dock 4. The ink is still wet.",
+      "note": null
+    }
+  ],
+  "threads": [
+    {
+      "id": "last-berth",
+      "name": "The last berth",
+      "status": "pressed",
+      "stake": "Dock 4 goes dark at the end of this orbit."
+    }
+  ],
+  "facts": [
+    "The skiff is drifting, not moored.",
+    "The berth chit is stamped for dock 4."
+  ],
+  "cast": [
+    {
+      "id": "harbor",
+      "name": "Harbor",
+      "note": "A voice on the coil. Not yet seen."
+    }
+  ],
+  "pressure": "The charge is already thin, and the dock will not wait.",
+  "image_response_id": null,
+  "turns": [
+    {
+      "id": "8d2b1b5f-2c3f-4b2b-8b22-200000000001",
+      "kind": "narrator",
+      "text": "The cabin ticks as it cools. Through the port the dock is a broken line of lamps, and one of them is already out. Harbor says, once, that dock 4 is still yours if you are fast.",
+      "plate": null,
+      "plate_file": null
+    }
+  ]
+}

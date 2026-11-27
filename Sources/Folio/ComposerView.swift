@@ -18,7 +18,7 @@ struct Composer: View {
 
             ZStack(alignment: .topLeading) {
                 if store.draft.isEmpty {
-                    Text("What do you do?")
+                    Text(store.screen == .library ? store.openingAsk : store.session.labels.prompt)
                         .font(Theme.mono(15))
                         .foregroundStyle(Theme.mist.opacity(0.75))
                         .padding(.top, 2)

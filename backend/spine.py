@@ -1,0 +1,475 @@
+"""The editable spine of a tale.
+
+flow.json says how a premise becomes a tale, and what a turn is allowed to change.
+Each tale folder is the deterministic record: labels, threads, facts, cast, pressure.
+The model proposes a patch. This module decides what is kept.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+FLOW_PATH = Path(__file__).resolve().parent / "flow.json"
+STATUSES = {"open", "pressed", "quiet", "done"}
+
+DEFAULT_FLOW = {
+    "opening_ask": "A place, a trouble, and who has it.",
+    "voice_hint": "Second person, concrete, short.",
+    "label_hint": "Name the shell in this world's words.",
+    "thread_hint": "A thread is a live question with a stake.",
+    "fact_hint": "A fact is now true. Do not contradict the list.",
+    "cast_hint": "Do not rename people who already exist.",
+    "pressure_hint": "One sentence of what is tightening.",
+    "max_open_threads": 4,
+    "max_facts": 12,
+    "max_cast": 8,
+    "style": "Wide illustrated-novel plate, no readable text, no letters, no captions.",
+}
+
+DEFAULT_LABELS = {
+    "condition": "Health",
+    "reserve": "Stamina",
+    "pack": "Pack",
+    "threads": "Open",
+    "prompt": "What do you do?",
+    "empty_pack": "You are carrying nothing.",
+}
+
+
+def sessions_dir() -> Path:
+    override = os.environ.get("FOLIO_SESSIONS", "").strip()
+    path = Path(override) if override else ROOT / "sessions"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def load_flow() -> dict:
+    flow = dict(DEFAULT_FLOW)
+    try:
+        found = json.loads(FLOW_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return flow
+    if isinstance(found, dict):
+        flow.update({key: value for key, value in found.items() if value not in (None, "")})
+    return flow
+
+
+def slug(text: str) -> str:
+    cleaned = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return (cleaned[:40] or "tale")
+
+
+def unique_id(title: str) -> str:
+    base = slug(title)
+    folder = sessions_dir()
+    candidate = base
+    number = 2
+    while (folder / candidate).exists():
+        candidate = f"{base}-{number}"
+        number += 1
+    return candidate
+
+
+def list_tales(folder: Path | None = None) -> list[dict]:
+    root = folder or sessions_dir()
+    found = []
+    if not root.exists():
+        return found
+    for tale_path in root.glob("*/tale.json"):
+        try:
+            tale = json.loads(tale_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(tale, dict):
+            continue
+        turns = tale.get("turns") or []
+        last = ""
+        if turns and isinstance(turns[-1], dict):
+            last = str(turns[-1].get("text") or "")
+        place = tale.get("place") or {}
+        found.append(
+            {
+                "id": tale.get("id") or tale_path.parent.name,
+                "title": tale.get("title") or tale_path.parent.name,
+                "place": place.get("name") or "",
+                "note": place.get("note") or "",
+                "last_line": last,
+                "mtime": tale_path.stat().st_mtime,
+            }
+        )
+    found.sort(key=lambda item: item["mtime"], reverse=True)
+    return found
+
+
+def load_tale(tale_id: str, folder: Path | None = None) -> dict | None:
+    path = (folder or sessions_dir()) / tale_id / "tale.json"
+    try:
+        tale = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return tale if isinstance(tale, dict) else None
+
+
+def save_tale(tale: dict, folder: Path | None = None) -> Path:
+    root = folder or sessions_dir()
+    tale_id = str(tale.get("id") or unique_id(str(tale.get("title") or "tale")))
+    tale["id"] = tale_id
+    destination = root / tale_id
+    destination.mkdir(parents=True, exist_ok=True)
+    stored = {key: value for key, value in tale.items() if key != "plate_base64"}
+    path = destination / "tale.json"
+    path.write_text(json.dumps(stored, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return path
+
+
+def _labels(raw) -> dict:
+    labels = dict(DEFAULT_LABELS)
+    if isinstance(raw, dict):
+        for key in labels:
+            value = raw.get(key)
+            if isinstance(value, str) and value.strip():
+                labels[key] = value.strip()
+    return labels
+
+
+def _threads(raw) -> list[dict]:
+    threads = []
+    if not isinstance(raw, list):
+        return threads
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        ident = slug(str(item.get("id") or name))
+        if not ident or not name:
+            continue
+        status = str(item.get("status") or "open").strip().lower()
+        threads.append(
+            {
+                "id": ident,
+                "name": name,
+                "status": status if status in STATUSES else "open",
+                "stake": str(item.get("stake") or "").strip(),
+            }
+        )
+    return threads
+
+
+def _people(raw) -> list[dict]:
+    people = []
+    if not isinstance(raw, list):
+        return people
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        ident = slug(str(item.get("id") or name))
+        if not ident or not name:
+            continue
+        people.append({"id": ident, "name": name, "note": str(item.get("note") or "").strip()})
+    return people
+
+
+def normalize_inventory(raw, fallback: list) -> list:
+    if not isinstance(raw, list):
+        return fallback
+    items = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name:
+            continue
+        ident = slug(str(item.get("id") or name))
+        note = item.get("note")
+        note = str(note).strip() if note not in (None, "") else None
+        items.append(
+            {
+                "id": ident or slug(name),
+                "name": name,
+                "detail": str(item.get("detail") or "").strip(),
+                "note": note,
+            }
+        )
+    return items or fallback
+
+
+def _facts(raw) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    facts = []
+    for fact in raw:
+        text = str(fact).strip()
+        if text and text not in facts:
+            facts.append(text)
+    return facts
+
+
+def apply_threads(existing: list, updates, max_open: int) -> list[dict]:
+    current = _threads(existing)
+    by_id = {thread["id"]: dict(thread) for thread in current}
+    order = [thread["id"] for thread in current]
+    for update in updates or []:
+        if not isinstance(update, dict):
+            continue
+        name = str(update.get("name") or "").strip()
+        ident = slug(str(update.get("id") or name))
+        if not ident:
+            continue
+        thread = by_id.get(ident, {"id": ident, "name": name or ident, "status": "open", "stake": ""})
+        if name:
+            thread["name"] = name
+        if str(update.get("stake") or "").strip():
+            thread["stake"] = str(update["stake"]).strip()
+        status = str(update.get("status") or thread.get("status") or "open").strip().lower()
+        thread["status"] = status if status in STATUSES else thread["status"]
+        if ident not in by_id:
+            open_count = sum(1 for item in by_id.values() if item["status"] in {"open", "pressed"})
+            if thread["status"] in {"open", "pressed"} and open_count >= max_open:
+                thread["status"] = "quiet"
+            order.append(ident)
+        by_id[ident] = thread
+    return [by_id[ident] for ident in order]
+
+
+def apply_facts(existing: list, new_facts, drop_facts, limit: int) -> list[str]:
+    facts = _facts(existing)
+    dropped = {str(fact).strip() for fact in (drop_facts or [])}
+    facts = [fact for fact in facts if fact not in dropped]
+    for fact in _facts(new_facts):
+        if fact not in facts:
+            facts.append(fact)
+    if len(facts) > limit:
+        facts = facts[-limit:]
+    return facts
+
+
+def apply_cast(existing: list, updates, limit: int) -> list[dict]:
+    current = _people(existing)
+    by_id = {person["id"]: dict(person) for person in current}
+    order = [person["id"] for person in current]
+    for update in updates or []:
+        if not isinstance(update, dict):
+            continue
+        name = str(update.get("name") or "").strip()
+        ident = slug(str(update.get("id") or name))
+        if not ident:
+            continue
+        if ident not in by_id and len(by_id) >= limit:
+            continue
+        person = by_id.get(ident, {"id": ident, "name": name or ident, "note": ""})
+        if name:
+            person["name"] = name
+        if "note" in update and str(update.get("note") or "").strip():
+            person["note"] = str(update["note"]).strip()
+        if ident not in by_id:
+            order.append(ident)
+        by_id[ident] = person
+    return [by_id[ident] for ident in order]
+
+
+def render_instructions(flow: dict, opening: bool) -> str:
+    shape = """Reply with one JSON object and no other text.
+{
+  "narration": "one or two short paragraphs",
+  "place_name": "where the player is",
+  "place_note": "a short qualifier",
+  "health": 0,
+  "health_max": 1,
+  "stamina": 0,
+  "stamina_max": 1,
+  "inventory": [{"id": "stable-id", "name": "Name", "detail": "one line", "note": null}],
+  "thread_updates": [{"id": "stable-id", "name": "Name", "status": "open", "stake": "why it matters"}],
+  "new_facts": [],
+  "drop_facts": [],
+  "cast_updates": [{"id": "stable-id", "name": "Name", "note": "one line"}],
+  "pressure": "one sentence, or empty to leave it",
+  "illustrate": false,
+  "image_prompt": "",
+  "image_edit": ""
+}"""
+    if opening:
+        shape = """Reply with one JSON object and no other text.
+{
+  "title": "short title",
+  "voice": "how the prose should sound",
+  "labels": {"condition": "", "reserve": "", "pack": "", "threads": "", "prompt": "", "empty_pack": ""},
+  "place_name": "",
+  "place_note": "",
+  "health": 0,
+  "health_max": 1,
+  "stamina": 0,
+  "stamina_max": 1,
+  "inventory": [{"id": "", "name": "", "detail": "", "note": null}],
+  "threads": [{"id": "", "name": "", "status": "open", "stake": ""}],
+  "facts": [],
+  "cast": [{"id": "", "name": "", "note": ""}],
+  "pressure": "",
+  "narration": "the opening, already underway",
+  "image_prompt": "the opening scene for a painter, with no words in the picture"
+}"""
+    return "\n".join(
+        [
+            "You are the narrator of a text adventure in a reading shell.",
+            "The shell already shows place, the two vitals, what is carried, and the open threads. Do not recite them as a list.",
+            flow["voice_hint"],
+            flow["label_hint"] if opening else "Keep the shell's words. Do not rename them on an ordinary turn.",
+            flow["thread_hint"],
+            flow["fact_hint"],
+            flow["cast_hint"],
+            flow["pressure_hint"],
+            "Change the vitals only when the action spends or restores them, and keep them inside their maximums.",
+            "Keep what is carried unless the action takes, drops, or changes it.",
+            "Set illustrate true on an arrival, a look, or a real change of scene. Leave it false when the player examines something carried, rests, or asks for help.",
+            "image_prompt is a new plate. image_edit is only the change when a plate of this same place already exists.",
+            shape,
+        ]
+    )
+
+
+def render_turn_input(session: dict, action: str, flow: dict) -> str:
+    labels = _labels(session.get("labels"))
+    place = session.get("place") or {}
+    vitals = session.get("vitals") or {}
+    lines = [
+        f"PREMISE\n{session.get('premise') or ''}".rstrip(),
+        f"VOICE\n{session.get('voice') or flow['voice_hint']}",
+        "SHELL WORDS",
+        f"condition: {labels['condition']}",
+        f"reserve: {labels['reserve']}",
+        f"pack: {labels['pack']}",
+        f"threads: {labels['threads']}",
+        f"PLACE\n{place.get('name') or 'Here'}\n{place.get('note') or ''}".rstrip(),
+        (
+            f"VITALS\n{labels['condition']} {vitals.get('health')}/{vitals.get('health_max')}\n"
+            f"{labels['reserve']} {vitals.get('stamina')}/{vitals.get('stamina_max')}"
+        ),
+        "CARRIED",
+    ]
+    carried = session.get("inventory") or []
+    if not carried:
+        lines.append(labels["empty_pack"])
+    for item in carried:
+        if not isinstance(item, dict):
+            continue
+        note = f" ({item['note']})" if item.get("note") else ""
+        lines.append(f"- {item.get('name')}{note}: {item.get('detail') or ''}".rstrip())
+    lines.append(labels["threads"].upper())
+    threads = _threads(session.get("threads"))
+    if not threads:
+        lines.append("None yet.")
+    for thread in threads:
+        lines.append(f"- {thread['id']} [{thread['status']}] {thread['name']}: {thread['stake']}")
+    open_count = sum(1 for thread in threads if thread["status"] in {"open", "pressed"})
+    lines.append(f"Open and pressed: {open_count}. Cap: {int(flow['max_open_threads'])}.")
+    lines.append("FACTS")
+    facts = _facts(session.get("facts"))
+    lines.extend(f"- {fact}" for fact in facts) if facts else lines.append("None yet.")
+    lines.append("CAST")
+    people = _people(session.get("cast"))
+    if people:
+        lines.extend(f"- {person['id']}: {person['name']}. {person['note']}".rstrip() for person in people)
+    else:
+        lines.append("None yet.")
+    lines.append(f"PRESSURE\n{session.get('pressure') or 'None.'}")
+    lines.append("RECENT")
+    for turn in (session.get("turns") or [])[-12:]:
+        if isinstance(turn, dict):
+            lines.append(f"{turn.get('kind')}: {turn.get('text')}")
+    lines.append(f"ACTION\n{action}")
+    return "\n".join(lines)
+
+
+def apply_turn(session: dict, parsed: dict, flow: dict) -> dict:
+    updated = dict(session)
+    place = dict(session.get("place") or {})
+    if str(parsed.get("place_name") or "").strip():
+        place["name"] = str(parsed["place_name"]).strip()
+    if str(parsed.get("place_note") or "").strip():
+        place["note"] = str(parsed["place_note"]).strip()
+    updated["place"] = place
+    vitals = dict(session.get("vitals") or {})
+    health_max = _bounded(parsed.get("health_max", vitals.get("health_max")), int(vitals.get("health_max") or 1), 1, 999)
+    stamina_max = _bounded(parsed.get("stamina_max", vitals.get("stamina_max")), int(vitals.get("stamina_max") or 1), 1, 999)
+    updated["vitals"] = {
+        "health": _bounded(parsed.get("health", vitals.get("health")), int(vitals.get("health") or 0), 0, health_max),
+        "health_max": health_max,
+        "stamina": _bounded(parsed.get("stamina", vitals.get("stamina")), int(vitals.get("stamina") or 0), 0, stamina_max),
+        "stamina_max": stamina_max,
+    }
+    inventory = parsed.get("inventory")
+    if isinstance(inventory, list) and inventory:
+        updated["inventory"] = normalize_inventory(inventory, session.get("inventory") or [])
+    updated["threads"] = apply_threads(
+        session.get("threads") or [],
+        parsed.get("thread_updates"),
+        int(flow["max_open_threads"]),
+    )
+    updated["facts"] = apply_facts(
+        session.get("facts") or [],
+        parsed.get("new_facts"),
+        parsed.get("drop_facts"),
+        int(flow["max_facts"]),
+    )
+    updated["cast"] = apply_cast(session.get("cast") or [], parsed.get("cast_updates"), int(flow["max_cast"]))
+    pressure = str(parsed.get("pressure") or "").strip()
+    if pressure:
+        updated["pressure"] = pressure
+    return updated
+
+
+def _bounded(value, fallback: int, low: int, high: int) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        number = fallback
+    return max(low, min(high, number))
+
+
+def session_from_opening(premise: str, parsed: dict, flow: dict) -> dict:
+    title = str(parsed.get("title") or premise).strip()[:80] or "Untitled"
+    vitals_in = {
+        "health_max": parsed.get("health_max") or 20,
+        "stamina_max": parsed.get("stamina_max") or 20,
+    }
+    health_max = _bounded(vitals_in["health_max"], 20, 1, 999)
+    stamina_max = _bounded(vitals_in["stamina_max"], 20, 1, 999)
+    threads = _threads(parsed.get("threads"))
+    open_threads = []
+    for thread in threads:
+        if thread["status"] in {"open", "pressed"} and sum(
+            1 for item in open_threads if item["status"] in {"open", "pressed"}
+        ) >= int(flow["max_open_threads"]):
+            thread = dict(thread)
+            thread["status"] = "quiet"
+        open_threads.append(thread)
+    return {
+        "id": unique_id(title),
+        "title": title,
+        "premise": premise.strip(),
+        "voice": str(parsed.get("voice") or "").strip() or flow["voice_hint"],
+        "labels": _labels(parsed.get("labels")),
+        "place": {
+            "name": str(parsed.get("place_name") or "Here").strip(),
+            "note": str(parsed.get("place_note") or "").strip(),
+        },
+        "vitals": {
+            "health": _bounded(parsed.get("health"), health_max, 0, health_max),
+            "health_max": health_max,
+            "stamina": _bounded(parsed.get("stamina"), stamina_max, 0, stamina_max),
+            "stamina_max": stamina_max,
+        },
+        "inventory": normalize_inventory(parsed.get("inventory"), []),
+        "threads": open_threads,
+        "facts": apply_facts([], parsed.get("facts"), [], int(flow["max_facts"])),
+        "cast": apply_cast([], parsed.get("cast"), int(flow["max_cast"])),
+        "pressure": str(parsed.get("pressure") or "").strip(),
+        "image_response_id": None,
+        "turns": [],
+        "narration": str(parsed.get("narration") or "").strip(),
+        "image_prompt": str(parsed.get("image_prompt") or "").strip(),
+    }

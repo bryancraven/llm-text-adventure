@@ -13,7 +13,7 @@ app: build
 	cp Support/Info.plist $(APP)/Contents/Info.plist
 
 run: app
-	open $(APP)
+	FOLIO_SESSIONS="$(CURDIR)/sessions" "$(CURDIR)/$(APP)/Contents/MacOS/Folio" >/tmp/folio.log 2>&1 &
 
 # The key stays in this process. Launch it as: withmeta python3 backend/app.py
 engine:
