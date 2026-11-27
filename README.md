@@ -4,13 +4,21 @@ A Mac shell for text adventures. It reads like a terminal. The current beat can 
 
 ## Tales
 
-Folio opens on whatever is already in `sessions/`. Click a tale to resume it. The line at the bottom starts a new one from a single sentence. Command-N, or Folio in the title bar, comes back here.
+Folio opens on whatever is already in `sessions/`. Click a tale to resume it. The line at the bottom starts a new one from a single sentence. Command-N, Escape, or Folio in the title bar comes back to the list.
 
 ![The tale list. The Mill and The Skiff are on disk. The prompt asks for a place, a trouble, and who has it.](docs/ux/tales.png)
 
+A new tale needs the engine. If it is not running, the sentence stays in the prompt and the list says so. The engine does not hang waiting for a connection.
+
 ## A tale in play
 
-The log stays above the current beat. The words arrive first. If the turn needs a picture, the marker says `painting` until the plate is ready. The rail keeps where you are, the pressure, the two vitals, the open questions, and what you carry. Click an item to draft `examine …`. Click a question to draft `look into …`. Return sends the line. Escape, or Folio in the title bar, goes back to the list.
+The log stays above the current beat. The words arrive first. If the turn needs a picture, the marker says `painting` until the plate is ready, and you can read the beat while it does.
+
+The rail keeps where you are, the one sentence of pressure, the two vitals, the open questions, and what you carry.
+
+- Click an item to draft `examine …`.
+- Click a question to draft `look into …`.
+- Return sends the line. Shift-return starts another line. The up arrow recalls an earlier one.
 
 ![The Mill. A dusk plate of the mill house, Health and Stamina, two open threads, and a pack.](docs/ux/the-mill.png)
 
@@ -20,7 +28,15 @@ Labels are part of the tale, not the app. The Skiff says Hull, Charge, Leaks, an
 
 ![The Skiff. Hull 9/12, Charge 4/10, the last berth pressed, and a locker.](docs/ux/the-skiff.png)
 
-On The Mill, with the engine down, the corner says `sample tale` and a local stand-in answers. On any other tale the corner says `no engine`: your line stays in the log, and the reply waits. A new tale needs the engine too. When it is up, the corner reads `muse-spark-1.3-contributor`.
+The corner tells you who is answering:
+
+| Corner | What it means |
+| --- | --- |
+| `muse-spark-1.3-contributor` | The engine is up. Turns and new tales go to Muse. |
+| `sample tale` | You are in The Mill and the engine is down. A local stand-in answers. |
+| `no engine` | Any other tale, with the engine down. Your line stays in the log. The reply waits. |
+
+An engine failure is a note above the prompt. It is not written into the tale.
 
 ## Run
 
@@ -34,12 +50,23 @@ That opens the shell on `sessions/` in this repo. For a model:
 withmeta python3 backend/app.py
 ```
 
-`make engine` is the same command. The key stays in that process. The app never reads `MODEL_API_KEY`. Plates come from `muse-image-1.0`.
+`make engine` is the same command. The key stays in that process. The app never reads `MODEL_API_KEY`.
 
-Each Muse call puts the standing rules first, then the tale card, then the transcript, and the live state last. That is the prefix Meta caches. Play turns share the cache key `folio-narrator`, openings share `folio-opening`, and plates share `folio-image`, kept for up to 24 hours. A long transcript is counted before it is sent, and trimmed only if it crowds the context window.
+The narrator is `muse-spark-1.3-contributor`. Plates are `muse-image-1.0`. The prose returns from `/act`. The picture is a later call to `/plate`.
 
-## What you can edit
+## What the engine keeps
 
-`backend/flow.json` is read again on every turn. It holds the opening question and the rules for threads, facts, and cast.
+The model proposes a change. The engine decides what is kept.
 
-Each tale is a folder. `sessions/the-mill/tale.json` is the record: premise, voice, the shell's words, place, vitals, pack, threads, facts, cast, and one sentence of pressure. The model proposes a change. The engine keeps a thread the model forgot to mention, clamps the vitals, and will not add a ninth person.
+- Threads, facts, and people you did not mention stay. A fifth open thread is filed as quiet. An ninth person is ignored.
+- Carried things stay unless the turn names them in `drop_items`.
+- A turn may spend or restore health and stamina. It may not change their maximums.
+- If the reply is raw JSON instead of narration, that blob is not shown.
+
+`backend/flow.json` is read again on every turn. It holds the opening question and the rules: stay short, begin inside the trouble, refuse an action the facts forbid, press one thread at a time, and match the picture to the tale's period.
+
+Each tale is a folder. `sessions/the-mill/tale.json` is the record: premise, voice, the shell's words, place, vitals, pack, threads, facts, cast, and pressure. Opening a tale does not rewrite that file. A save happens after a real turn.
+
+## Cache
+
+Each Muse call puts the standing rules first, then the tale card, then the transcript, and the live state last. That is the prefix Meta caches. Play turns share `folio-narrator`, openings share `folio-opening`, and plates share `folio-image`, kept for up to 24 hours. A long transcript is counted before it is sent, and trimmed only if it crowds the context window. The engine logs `cached_tokens` and `input_tokens` for each response. The first turn of a prefix reports zero cached tokens. The next turn should cache most of the input.
