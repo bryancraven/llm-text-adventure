@@ -15,6 +15,13 @@ struct RailView: View {
                 Text(store.session.place.note)
                     .font(Theme.chrome(12))
                     .foregroundStyle(Theme.mist)
+                if !store.session.pressure.isEmpty {
+                    Text(store.session.pressure)
+                        .font(Theme.prose(14))
+                        .foregroundStyle(Theme.paper.opacity(0.86))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 8)
+                }
             }
             .padding(.horizontal, 20)
             .padding(.top, 22)
@@ -54,6 +61,9 @@ struct RailView: View {
                     .padding(.bottom, 6)
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(liveThreads) { thread in
+                        Button {
+                            store.draftLook(thread)
+                        } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(alignment: .firstTextBaseline) {
                                 Text(thread.name)
@@ -71,6 +81,11 @@ struct RailView: View {
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Drafts a look into this question")
                     }
                 }
                 .padding(.horizontal, 20)

@@ -103,6 +103,23 @@ def main() -> None:
         assert [item["id"] for item in kept] == ["lantern", "iron-key"]
         assert kept[0]["detail"] == "The flame leans."
 
+        scaled = spine.apply_turn(
+            {
+                "place": {"name": "The cabin", "note": "drifting"},
+                "vitals": {"health": 9, "health_max": 12, "stamina": 4, "stamina_max": 10},
+                "inventory": [],
+                "threads": [],
+                "facts": [],
+                "cast": [],
+            },
+            {"health": 8, "health_max": 2, "stamina_max": 3, "narration": "You wait."},
+            flow,
+        )
+        assert scaled["vitals"]["health"] == 8
+        assert scaled["vitals"]["health_max"] == 12
+        assert scaled["vitals"]["stamina_max"] == 10
+        assert "Begin inside the trouble" in spine.render_instructions(flow, opening=True)
+
         crowded = dict(mill)
         crowded["threads"] = [
             {"id": f"t{i}", "name": f"Thread {i}", "status": "open", "stake": "x"} for i in range(4)

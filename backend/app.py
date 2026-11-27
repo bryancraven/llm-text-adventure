@@ -225,7 +225,7 @@ def narrate(session: dict, action: str) -> tuple[dict, dict]:
     body = post_model("/responses", payload, timeout=90)
     parsed = parse_tale(output_text(body)) or {}
     updated = apply_turn(session, parsed, flow)
-    narration = str(parsed.get("narration") or output_text(body) or "Nothing answers.").strip()
+    narration = spoken_narration(parsed, body)
     beat = {
         "narration": narration,
         "illustrate": bool(parsed.get("illustrate")),
@@ -235,7 +235,17 @@ def narrate(session: dict, action: str) -> tuple[dict, dict]:
     return updated, beat
 
 
-def illustrate(tale: dict, previous_id: str | None, same_place: bool) -> tuple[bytes | None, str | None]:
+def spoken_narration(parsed: dict, body: dict) -> str:
+    text = str(parsed.get("narration") or "").strip()
+    if text and not text.startswith("{") and not text.startswith("```"):
+        return text
+    raw = output_text(body).strip()
+    if not raw or raw.startswith("{") or raw.startswith("```"):
+        return "The tale did not answer in words."
+    return raw
+
+
+def illustrate(tale: dict, previous_id: str | None, same_place: bool, world: str = "") -> tuple[bytes | None, str | None]:
     if not tale["illustrate"]:
         return None, previous_id
     edit = tale["image_edit"]
@@ -248,6 +258,8 @@ def illustrate(tale: dict, previous_id: str | None, same_place: bool) -> tuple[b
         }
     else:
         scene = tale["image_prompt"] or tale["narration"]
+        if world:
+            scene = f"{world}\n\n{scene}"
         payload = {
             "model": IMAGE_MODEL,
             "instructions": plate_style(),
@@ -280,6 +292,25 @@ def public_tale(session: dict, narration: str, plate: bytes | None, image_id: st
     return session
 
 
+def world_line(session: dict) -> str:
+    place = session.get("place") or {}
+    voice = str(session.get("voice") or "").strip()
+    where = ", ".join(part for part in (place.get("name"), place.get("note")) if part)
+    return "\n".join(part for part in (voice, where) if part)
+
+
+def plate_pending(beat: dict, previous_id: str | None, same_place: bool, world: str) -> dict | None:
+    if not beat.get("illustrate"):
+        return None
+    return {
+        "image_prompt": beat.get("image_prompt") or beat.get("narration") or "",
+        "image_edit": beat.get("image_edit") or "",
+        "previous_id": previous_id,
+        "same_place": same_place,
+        "world": world,
+    }
+
+
 def act(payload: dict) -> dict:
     action = str(payload.get("action") or "").strip()
     if not action:
@@ -290,10 +321,6 @@ def act(payload: dict) -> dict:
     previous_id = payload.get("image_response_id")
     if not isinstance(previous_id, str) or not previous_id.startswith("resp_"):
         previous_id = None
-    try:
-        plate, image_id = illustrate(beat, previous_id, same_place)
-    except MuseError:
-        plate, image_id = None, previous_id
     return {
         "narration": beat["narration"],
         "place": updated.get("place") or {"name": "Here", "note": ""},
@@ -303,7 +330,31 @@ def act(payload: dict) -> dict:
         "facts": updated.get("facts") or [],
         "cast": updated.get("cast") or [],
         "pressure": updated.get("pressure") or "",
-        "plate_base64": base64.b64encode(plate).decode("ascii") if plate else None,
+        "image_response_id": previous_id,
+        "plate_pending": plate_pending(beat, previous_id, same_place, world_line(updated)),
+    }
+
+
+def paint(payload: dict) -> dict:
+    previous_id = payload.get("previous_id")
+    if not isinstance(previous_id, str) or not previous_id.startswith("resp_"):
+        previous_id = None
+    beat = {
+        "illustrate": True,
+        "image_prompt": str(payload.get("image_prompt") or ""),
+        "image_edit": str(payload.get("image_edit") or ""),
+        "narration": str(payload.get("image_prompt") or ""),
+    }
+    plate, image_id = illustrate(
+        beat,
+        previous_id,
+        bool(payload.get("same_place")),
+        str(payload.get("world") or ""),
+    )
+    if not plate:
+        raise MuseError("The plate did not come back.")
+    return {
+        "plate_base64": base64.b64encode(plate).decode("ascii"),
         "image_response_id": image_id,
     }
 
@@ -330,12 +381,14 @@ def create_tale(premise: str) -> dict:
     narration = tale.pop("narration") or premise
     image_prompt = tale.pop("image_prompt") or narration
     tale["turns"] = []
-    beat = {"narration": narration, "illustrate": True, "image_prompt": image_prompt, "image_edit": ""}
-    try:
-        plate, image_id = illustrate(beat, None, False)
-    except MuseError:
-        plate, image_id = None, None
-    return public_tale(tale, narration, plate, image_id)
+    published = public_tale(tale, narration, None, None)
+    published["plate_pending"] = plate_pending(
+        {"illustrate": True, "narration": narration, "image_prompt": image_prompt, "image_edit": ""},
+        None,
+        False,
+        world_line(published),
+    )
+    return published
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -357,7 +410,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = self.path.split("?", 1)[0]
-        if path not in {"/act", "/tales"}:
+        if path not in {"/act", "/tales", "/plate"}:
             self._send(404, {"error": "not found"})
             return
         length = int(self.headers.get("Content-Length", "0") or 0)
@@ -375,6 +428,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/tales":
                 self._send(200, create_tale(str(payload.get("premise") or "")))
+            elif path == "/plate":
+                self._send(200, paint(payload))
             else:
                 self._send(200, act(payload))
         except MuseError as error:

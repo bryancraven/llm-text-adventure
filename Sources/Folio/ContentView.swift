@@ -38,6 +38,11 @@ struct ContentView: View {
             await store.refreshLink()
             store.focusTick += 1
         }
+        .onExitCommand {
+            if store.screen == .playing {
+                store.showLibrary()
+            }
+        }
     }
 }
 

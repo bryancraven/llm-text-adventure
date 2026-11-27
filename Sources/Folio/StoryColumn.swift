@@ -9,7 +9,7 @@ struct StoryColumn: View {
         if store.session.history.isEmpty {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    NowMarker(listening: store.isListening)
+                    NowMarker(label: store.beatLabel)
                     BeatBody(turn: store.session.current)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -30,7 +30,7 @@ struct StoryColumn: View {
                 HistoryList(turns: store.session.history, viewport: history)
                     .frame(height: history)
 
-                NowMarker(listening: store.isListening)
+                NowMarker(label: store.beatLabel)
 
                 ScrollView {
                     BeatBody(turn: store.session.current)
@@ -129,13 +129,13 @@ private struct HistoryTurn: View {
 }
 
 private struct NowMarker: View {
-    var listening: Bool
+    var label: String
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(listening ? "listening" : "now")
+            Text(label)
                 .font(Theme.mono(12))
-                .foregroundStyle(listening ? Theme.mist : Theme.wick)
+                .foregroundStyle(label == "now" ? Theme.wick : Theme.mist)
                 .frame(width: 72, alignment: .leading)
             Rectangle()
                 .fill(Theme.line)
@@ -143,7 +143,7 @@ private struct NowMarker: View {
         }
         .padding(.horizontal, 36)
         .frame(height: 36)
-        .accessibilityLabel(listening ? "The tale is listening" : "Now")
+        .accessibilityLabel(label == "now" ? "Now" : label)
     }
 }
 

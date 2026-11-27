@@ -31,13 +31,39 @@ struct EngineClient: Narrator {
 
     func respond(to input: String, session: AdventureSession) async -> AdventureSession {
         do {
-            let reply = try await Self.act(input, session: session)
-            return Self.apply(reply, to: session)
+            return try await perform(action: input, session: session).session
         } catch let error as EngineFailure {
             return Self.note(error.message, on: session)
         } catch {
             return Self.note("The engine did not answer.", on: session)
         }
+    }
+
+    func perform(action: String, session: AdventureSession) async throws -> EngineResult {
+        let reply = try await Self.act(action, session: session)
+        return EngineResult(session: Self.apply(reply, to: session), plate: reply.platePending)
+    }
+
+    static func paint(_ pending: PlatePending) async throws -> PaintedPlate {
+        var request = URLRequest(url: root.appendingPathComponent("plate"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(pending)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await actSession.data(for: request)
+        } catch {
+            throw EngineFailure("The plate did not come back.")
+        }
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            throw EngineFailure("The plate did not come back.")
+        }
+        let painted = try JSONDecoder().decode(PaintedPlateBody.self, from: data)
+        guard let bytes = Data(base64Encoded: painted.plateBase64), !bytes.isEmpty else {
+            throw EngineFailure("The plate did not come back.")
+        }
+        return PaintedPlate(data: bytes, responseID: painted.imageResponseId)
     }
 
     private static func act(_ action: String, session: AdventureSession) async throws -> EngineReply {
@@ -113,7 +139,7 @@ struct EngineClient: Narrator {
         return session
     }
 
-    static func create(premise: String) async throws -> AdventureSession {
+    static func create(premise: String) async throws -> EngineResult {
         var request = URLRequest(url: root.appendingPathComponent("tales"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -133,7 +159,51 @@ struct EngineClient: Narrator {
             throw EngineFailure(message ?? "The engine did not answer.")
         }
         let tale = try JSONDecoder().decode(TaleFile.self, from: data)
-        return TaleLibrary.session(from: tale, folder: TaleLibrary.directory().appendingPathComponent(tale.id, isDirectory: true))
+        let pending = try? JSONDecoder().decode(PlateEnvelope.self, from: data).platePending
+        let loaded = TaleLibrary.session(from: tale, folder: TaleLibrary.directory().appendingPathComponent(tale.id, isDirectory: true))
+        return EngineResult(session: loaded, plate: pending)
+    }
+}
+
+struct EngineResult: Sendable {
+    var session: AdventureSession
+    var plate: PlatePending?
+}
+
+struct PaintedPlate: Sendable {
+    var data: Data
+    var responseID: String?
+}
+
+struct PlatePending: Codable, Sendable {
+    var imagePrompt: String
+    var imageEdit: String
+    var previousId: String?
+    var samePlace: Bool
+    var world: String
+
+    enum CodingKeys: String, CodingKey {
+        case imagePrompt = "image_prompt"
+        case imageEdit = "image_edit"
+        case previousId = "previous_id"
+        case samePlace = "same_place"
+        case world
+    }
+}
+
+private struct PlateEnvelope: Decodable {
+    var platePending: PlatePending?
+    enum CodingKeys: String, CodingKey {
+        case platePending = "plate_pending"
+    }
+}
+
+private struct PaintedPlateBody: Decodable {
+    var plateBase64: String
+    var imageResponseId: String?
+    enum CodingKeys: String, CodingKey {
+        case plateBase64 = "plate_base64"
+        case imageResponseId = "image_response_id"
     }
 }
 
@@ -158,11 +228,13 @@ private struct EngineReply: Decodable {
     var pressure: String?
     var plateBase64: String?
     var imageResponseId: String?
+    var platePending: PlatePending?
 
     enum CodingKeys: String, CodingKey {
         case narration, place, vitals, inventory, threads, facts, cast, pressure
         case plateBase64 = "plate_base64"
         case imageResponseId = "image_response_id"
+        case platePending = "plate_pending"
     }
 }
 

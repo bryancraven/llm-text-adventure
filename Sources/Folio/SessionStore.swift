@@ -30,6 +30,7 @@ final class SessionStore {
     private var baseline: AdventureSession?
     private let engine = EngineClient()
     private var pending: Task<Void, Never>?
+    private var plateTask: Task<Void, Never>?
     private var recall: [String] = []
     private var recallCursor: Int?
     private var recallStash = ""
@@ -44,6 +45,12 @@ final class SessionStore {
     func refreshLink() async {
         let online = await EngineClient.available()
         linkLabel = linkText(online: online)
+    }
+
+    var beatLabel: String {
+        if isListening { return "listening" }
+        if statusNote == "painting" { return "painting" }
+        return "now"
     }
 
     private func linkText(online: Bool) -> String {
@@ -74,6 +81,7 @@ final class SessionStore {
             persist()
         }
         pending?.cancel()
+        plateTask?.cancel()
         isListening = false
         draft = ""
         libraryError = nil
@@ -109,22 +117,28 @@ final class SessionStore {
     private func beginTale() {
         let premise = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !premise.isEmpty, !isListening else { return }
-        draft = ""
         libraryError = nil
-        isListening = true
         pending?.cancel()
         pending = Task {
+            guard await EngineClient.available() else {
+                libraryError = "The engine is not running. Start it with withmeta python3 backend/app.py"
+                linkLabel = "no engine"
+                return
+            }
+            draft = ""
+            isListening = true
             do {
                 let created = try await EngineClient.create(premise: premise)
-                TaleLibrary.save(created)
+                TaleLibrary.save(created.session)
                 guard !Task.isCancelled else { return }
-                session = created
-                baseline = created
+                session = created.session
+                baseline = created.session
                 catalog = TaleLibrary.summaries()
                 screen = .playing
                 linkLabel = "muse-spark-1.3-contributor"
                 isListening = false
                 focusTick += 1
+                followPlate(created.plate, on: created.session.turns.last?.id)
             } catch {
                 guard !Task.isCancelled else { return }
                 draft = premise
@@ -147,31 +161,80 @@ final class SessionStore {
         session.turns.append(Turn(kind: .player, text: text))
         isListening = true
         statusNote = nil
+        plateTask?.cancel()
         let basis = session
         let taleID = session.id
         pending?.cancel()
         pending = Task {
             let online = await EngineClient.available()
             linkLabel = linkText(online: online)
-            let next: AdventureSession
-            let note: String?
-            if online {
-                next = await engine.respond(to: text, session: basis)
-                note = nil
-            } else if taleID == "the-mill" {
-                next = await sample.respond(to: text, session: basis)
-                note = nil
-            } else {
-                next = basis
-                note = "The engine is not running. Start it with withmeta python3 backend/app.py"
+            do {
+                let next: AdventureSession
+                let plate: PlatePending?
+                if online {
+                    let result = try await engine.perform(action: text, session: basis)
+                    next = result.session
+                    plate = result.plate
+                } else if taleID == "the-mill" {
+                    next = await sample.respond(to: text, session: basis)
+                    plate = nil
+                } else {
+                    guard !Task.isCancelled else { return }
+                    session = basis
+                    statusNote = "The engine is not running. Start it with withmeta python3 backend/app.py"
+                    persist()
+                    isListening = false
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                session = next
+                statusNote = nil
+                persist()
+                catalog = TaleLibrary.summaries()
+                isListening = false
+                followPlate(plate, on: next.turns.last?.id)
+            } catch {
+                guard !Task.isCancelled else { return }
+                session = basis
+                statusNote = (error as? LocalizedError)?.errorDescription ?? "The engine did not answer."
+                persist()
+                isListening = false
             }
-            guard !Task.isCancelled else { return }
-            session = next
-            statusNote = note
-            persist()
-            catalog = TaleLibrary.summaries()
-            isListening = false
         }
+    }
+
+    private func followPlate(_ plate: PlatePending?, on turnID: UUID?) {
+        guard let plate, let turnID else { return }
+        statusNote = "painting"
+        plateTask?.cancel()
+        plateTask = Task {
+            do {
+                let painted = try await EngineClient.paint(plate)
+                guard !Task.isCancelled else { return }
+                guard let index = session.turns.firstIndex(where: { $0.id == turnID }) else { return }
+                session.turns[index].plateData = painted.data
+                session.turns[index].plate = nil
+                session.turns[index].plateFile = nil
+                if let responseID = painted.responseID {
+                    session.imageResponseId = responseID
+                }
+                persist()
+                if statusNote == "painting" {
+                    statusNote = nil
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                if statusNote == "painting" {
+                    statusNote = nil
+                }
+            }
+        }
+    }
+
+    func draftLook(_ thread: StoryThread) {
+        draft = "look into \(thread.name.lowercased())"
+        recallCursor = nil
+        focusTick += 1
     }
 
     func draftExamine(_ item: Item) {

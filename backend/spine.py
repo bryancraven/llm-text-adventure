@@ -24,6 +24,12 @@ DEFAULT_FLOW = {
     "fact_hint": "A fact is now true. Do not contradict the list.",
     "cast_hint": "Do not rename people who already exist.",
     "pressure_hint": "One sentence of what is tightening.",
+    "prose_hint": "Narration is short, second person, and already in the scene.",
+    "refusal_hint": "If the facts forbid the action, refuse it in the narration.",
+    "pace_hint": "Press one live thread. Do not resolve two in one turn.",
+    "names_hint": "Do not invent a new named person unless the action demands it.",
+    "opening_hint": "Begin inside the trouble. Carry two to four things. Open one to three threads.",
+    "image_hint": "The picture matches this tale's period and materials. No text in the picture.",
     "max_open_threads": 4,
     "max_facts": 12,
     "max_cast": 8,
@@ -313,8 +319,7 @@ def render_instructions(flow: dict, opening: bool) -> str:
   "narration": "the opening, already underway",
   "image_prompt": "the opening scene for a painter, with no words in the picture"
 }"""
-    return "\n".join(
-        [
+    lines = [
             "You are the narrator of a text adventure in a reading shell.",
             "The shell already shows place, the two vitals, what is carried, and the open threads. Do not recite them as a list.",
             flow["voice_hint"],
@@ -323,13 +328,20 @@ def render_instructions(flow: dict, opening: bool) -> str:
             flow["fact_hint"],
             flow["cast_hint"],
             flow["pressure_hint"],
-            "Change the vitals only when the action spends or restores them, and keep them inside their maximums.",
+            flow.get("prose_hint") or "",
+            flow.get("refusal_hint") or "",
+            flow.get("pace_hint") or "",
+            flow.get("names_hint") or "",
+            (flow.get("opening_hint") or "") if opening else "",
+            flow.get("image_hint") or "",
+            "Change the vitals only when the action spends or restores them, and keep them inside their maximums."
+            + ("" if opening else " Do not change the maximums."),
             "Carried things stay until you change them. item_updates adds or revises. drop_items removes by id. An item you do not mention is still carried.",
             "Set illustrate true on an arrival, a look, or a real change of scene. Leave it false when the player examines something carried, rests, or asks for help.",
             "image_prompt is a new plate. image_edit is only the change when a plate of this same place already exists.",
             shape,
-        ]
-    )
+    ]
+    return "\n".join(line for line in lines if line)
 
 
 def tale_card(session: dict, flow: dict) -> str:
@@ -452,8 +464,9 @@ def apply_turn(session: dict, parsed: dict, flow: dict) -> dict:
         place["note"] = str(parsed["place_note"]).strip()
     updated["place"] = place
     vitals = dict(session.get("vitals") or {})
-    health_max = _bounded(parsed.get("health_max", vitals.get("health_max")), int(vitals.get("health_max") or 1), 1, 999)
-    stamina_max = _bounded(parsed.get("stamina_max", vitals.get("stamina_max")), int(vitals.get("stamina_max") or 1), 1, 999)
+    # A turn may spend or restore. It may not quietly resize the scales.
+    health_max = _bounded(vitals.get("health_max"), 1, 1, 999)
+    stamina_max = _bounded(vitals.get("stamina_max"), 1, 1, 999)
     updated["vitals"] = {
         "health": _bounded(parsed.get("health", vitals.get("health")), int(vitals.get("health") or 0), 0, health_max),
         "health_max": health_max,

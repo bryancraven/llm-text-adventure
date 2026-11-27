@@ -10,7 +10,7 @@ Folio opens on whatever is already in `sessions/`. Click a tale to resume it. Th
 
 ## A tale in play
 
-The log stays above the current beat. The rail keeps where you are, the two vitals, the open questions, and what you carry. Click an item to draft `examine …`. Return sends the line. Shift-return starts another line. The up arrow recalls an earlier one.
+The log stays above the current beat. The words arrive first. If the turn needs a picture, the marker says `painting` until the plate is ready. The rail keeps where you are, the pressure, the two vitals, the open questions, and what you carry. Click an item to draft `examine …`. Click a question to draft `look into …`. Return sends the line. Escape, or Folio in the title bar, goes back to the list.
 
 ![The Mill. A dusk plate of the mill house, Health and Stamina, two open threads, and a pack.](docs/ux/the-mill.png)
 
