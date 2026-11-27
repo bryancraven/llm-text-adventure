@@ -58,6 +58,19 @@ def main() -> None:
         assert "Harbor" in prompt
         assert "look at the locker" in prompt
 
+        first = spine.turn_messages(skiff, "look at the locker", flow)
+        changed = dict(skiff)
+        changed["vitals"] = {"health": 1, "health_max": 12, "stamina": 4, "stamina_max": 10}
+        changed["pressure"] = "The dock lamps are going out."
+        changed["turns"] = list(skiff["turns"]) + [{"kind": "player", "text": "look at the locker"}]
+        second = spine.turn_messages(changed, "climb", flow)
+        assert first[0] == second[0]
+        assert "Hull" in first[0]["content"]
+        assert "last-berth" not in first[0]["content"]
+        assert "look at the locker" in first[-1]["content"]
+        assert all("climb" not in message["content"] for message in second[:-1])
+        assert second[-2] == {"role": "user", "content": "look at the locker"}
+
         patched = spine.apply_turn(
             mill,
             {

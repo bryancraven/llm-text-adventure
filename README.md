@@ -36,6 +36,8 @@ withmeta python3 backend/app.py
 
 `make engine` is the same command. The key stays in that process. The app never reads `MODEL_API_KEY`. Plates come from `muse-image-1.0`.
 
+Each Muse call puts the standing rules first, then the tale card, then the transcript, and the live state last. That is the prefix Meta caches. Play turns share the cache key `folio-narrator`, openings share `folio-opening`, and plates share `folio-image`, kept for up to 24 hours. A long transcript is counted before it is sent, and trimmed only if it crowds the context window.
+
 ## What you can edit
 
 `backend/flow.json` is read again on every turn. It holds the opening question and the rules for threads, facts, and cast.

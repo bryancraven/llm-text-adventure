@@ -331,18 +331,29 @@ def render_instructions(flow: dict, opening: bool) -> str:
     )
 
 
-def render_turn_input(session: dict, action: str, flow: dict) -> str:
+def tale_card(session: dict, flow: dict) -> str:
+    """Stable for the life of a tale. This is the cached prefix after the instructions."""
+    labels = _labels(session.get("labels"))
+    return "\n".join(
+        [
+            f"PREMISE\n{session.get('premise') or ''}".rstrip(),
+            f"VOICE\n{session.get('voice') or flow['voice_hint']}",
+            "SHELL WORDS",
+            f"condition: {labels['condition']}",
+            f"reserve: {labels['reserve']}",
+            f"pack: {labels['pack']}",
+            f"threads: {labels['threads']}",
+            f"prompt: {labels['prompt']}",
+        ]
+    )
+
+
+def live_state(session: dict, action: str, flow: dict) -> str:
+    """Changes every turn, so it is the last message and does not break the prefix."""
     labels = _labels(session.get("labels"))
     place = session.get("place") or {}
     vitals = session.get("vitals") or {}
     lines = [
-        f"PREMISE\n{session.get('premise') or ''}".rstrip(),
-        f"VOICE\n{session.get('voice') or flow['voice_hint']}",
-        "SHELL WORDS",
-        f"condition: {labels['condition']}",
-        f"reserve: {labels['reserve']}",
-        f"pack: {labels['pack']}",
-        f"threads: {labels['threads']}",
         f"PLACE\n{place.get('name') or 'Here'}\n{place.get('note') or ''}".rstrip(),
         (
             f"VITALS\n{labels['condition']} {vitals.get('health')}/{vitals.get('health_max')}\n"
@@ -376,12 +387,32 @@ def render_turn_input(session: dict, action: str, flow: dict) -> str:
     else:
         lines.append("None yet.")
     lines.append(f"PRESSURE\n{session.get('pressure') or 'None.'}")
-    lines.append("RECENT")
-    for turn in (session.get("turns") or [])[-12:]:
-        if isinstance(turn, dict):
-            lines.append(f"{turn.get('kind')}: {turn.get('text')}")
     lines.append(f"ACTION\n{action}")
     return "\n".join(lines)
+
+
+def turn_messages(session: dict, action: str, flow: dict, turns: list | None = None) -> list[dict]:
+    """Prefix order is instructions, then this list.
+
+    The tale card and the transcript are append-only. The live state is last,
+    so a change in health or the action does not invalidate the earlier tokens.
+    """
+    messages = [{"role": "user", "content": tale_card(session, flow)}]
+    source = session.get("turns") or [] if turns is None else turns
+    for turn in source:
+        if not isinstance(turn, dict):
+            continue
+        text = str(turn.get("text") or "").strip()
+        if not text:
+            continue
+        role = "user" if turn.get("kind") == "player" else "assistant"
+        messages.append({"role": role, "content": text})
+    messages.append({"role": "user", "content": live_state(session, action, flow)})
+    return messages
+
+
+def render_turn_input(session: dict, action: str, flow: dict) -> str:
+    return "\n".join(message["content"] for message in turn_messages(session, action, flow))
 
 
 def apply_turn(session: dict, parsed: dict, flow: dict) -> dict:

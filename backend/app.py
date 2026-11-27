@@ -22,10 +22,10 @@ from spine import (
     apply_turn,
     load_flow,
     render_instructions,
-    render_turn_input,
     save_tale,
     session_from_opening,
     sessions_dir,
+    turn_messages,
     unique_id,
 )
 
@@ -34,6 +34,16 @@ PORT = 8787
 TEXT_MODEL = "muse-spark-1.3-contributor"
 IMAGE_MODEL = "muse-image-1.0"
 API_ROOT = "https://api.meta.ai/v1"
+# One key per shared prefix. A per-tale key would split the cache.
+CACHE_KEYS = {
+    "narrator": "folio-narrator",
+    "opening": "folio-opening",
+    "image": "folio-image",
+}
+CACHE_RETENTION = "24h"
+# Recount only when a tale is long enough that the 1M window could matter.
+COUNT_AFTER_TURNS = 80
+CONTEXT_BUDGET = 700_000
 
 def plate_style() -> str:
     return str(load_flow().get("style") or "Wide illustrated-novel plate, no readable text.")
@@ -54,6 +64,25 @@ def require_key() -> None:
         raise SystemExit(1)
 
 
+def cache_fields(kind: str) -> dict:
+    return {
+        "prompt_cache_key": CACHE_KEYS[kind],
+        "prompt_cache_retention": CACHE_RETENTION,
+    }
+
+
+def note_usage(body: dict) -> None:
+    usage = body.get("usage")
+    if not isinstance(usage, dict):
+        return
+    details = usage.get("input_tokens_details") or {}
+    cached = details.get("cached_tokens", 0)
+    incoming = usage.get("input_tokens")
+    if incoming is None:
+        return
+    sys.stderr.write(f"cache cached_tokens={cached} input_tokens={incoming}\n")
+
+
 def post_model(path: str, payload: dict, timeout: int) -> dict:
     body = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
@@ -67,7 +96,10 @@ def post_model(path: str, payload: dict, timeout: int) -> dict:
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            return json.loads(response.read().decode("utf-8"))
+            parsed = json.loads(response.read().decode("utf-8"))
+        if path == "/responses":
+            note_usage(parsed)
+        return parsed
     except urllib.error.HTTPError as error:
         error.read()
         if error.code == 401:
@@ -160,17 +192,37 @@ def image_bytes(body: dict) -> bytes | None:
     return None
 
 
+def count_input_tokens(payload: dict) -> int | None:
+    fields = {"model": payload["model"], "input": payload["input"]}
+    if payload.get("instructions"):
+        fields["instructions"] = payload["instructions"]
+    if payload.get("previous_response_id"):
+        fields["previous_response_id"] = payload["previous_response_id"]
+    try:
+        counted = post_model("/responses/input_tokens", fields, timeout=30)
+    except MuseError:
+        return None
+    tokens = counted.get("input_tokens")
+    return tokens if isinstance(tokens, int) else None
+
+
 def narrate(session: dict, action: str) -> tuple[dict, dict]:
     flow = load_flow()
-    body = post_model(
-        "/responses",
-        {
-            "model": TEXT_MODEL,
-            "instructions": render_instructions(flow, opening=False),
-            "input": render_turn_input(session, action, flow),
-        },
-        timeout=90,
-    )
+    turns = [turn for turn in (session.get("turns") or []) if isinstance(turn, dict)]
+    messages = turn_messages(session, action, flow, turns)
+    payload = {
+        "model": TEXT_MODEL,
+        "instructions": render_instructions(flow, opening=False),
+        "input": messages,
+        **cache_fields("narrator"),
+    }
+    if len(turns) >= COUNT_AFTER_TURNS:
+        counted = count_input_tokens(payload)
+        if counted is not None and counted > CONTEXT_BUDGET:
+            messages = turn_messages(session, action, flow, turns[-24:])
+            payload["input"] = messages
+            sys.stderr.write(f"cache trimmed transcript input_tokens={counted}\n")
+    body = post_model("/responses", payload, timeout=90)
     parsed = parse_tale(output_text(body)) or {}
     updated = apply_turn(session, parsed, flow)
     narration = str(parsed.get("narration") or output_text(body) or "Nothing answers.").strip()
@@ -188,16 +240,20 @@ def illustrate(tale: dict, previous_id: str | None, same_place: bool) -> tuple[b
         return None, previous_id
     edit = tale["image_edit"]
     if previous_id and same_place and edit:
-        prompt = f"{edit} {plate_style()}"
         payload = {
             "model": IMAGE_MODEL,
             "previous_response_id": previous_id,
-            "input": prompt,
+            "input": edit,
+            **cache_fields("image"),
         }
     else:
         scene = tale["image_prompt"] or tale["narration"]
-        prompt = f"{scene} {plate_style()}"
-        payload = {"model": IMAGE_MODEL, "input": prompt}
+        payload = {
+            "model": IMAGE_MODEL,
+            "instructions": plate_style(),
+            "input": scene,
+            **cache_fields("image"),
+        }
     body = post_model("/responses", payload, timeout=150)
     picture = image_bytes(body)
     response_id = body.get("id") if isinstance(body.get("id"), str) else previous_id
@@ -263,6 +319,7 @@ def create_tale(premise: str) -> dict:
             "model": TEXT_MODEL,
             "instructions": render_instructions(flow, opening=True),
             "input": f"PREMISE\n{premise}",
+            **cache_fields("opening"),
         },
         timeout=90,
     )
