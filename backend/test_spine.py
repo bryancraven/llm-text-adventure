@@ -70,6 +70,9 @@ def main() -> None:
         assert "look at the locker" in first[-1]["content"]
         assert all("climb" not in message["content"] for message in second[:-1])
         assert second[-2] == {"role": "user", "content": "look at the locker"}
+        repeated = spine.turn_messages(changed, "look at the locker", flow)
+        assert repeated[-2]["role"] == "assistant"
+        assert "ACTION\nlook at the locker" in repeated[-1]["content"]
 
         patched = spine.apply_turn(
             mill,

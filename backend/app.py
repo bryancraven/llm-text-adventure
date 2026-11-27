@@ -299,6 +299,16 @@ def world_line(session: dict) -> str:
     return "\n".join(part for part in (voice, where) if part)
 
 
+def action_wants_plate(action: str) -> bool:
+    """A glance, a rest, or a help line does not earn a new picture."""
+    text = action.strip().lower()
+    if text.startswith(("examine", "inspect", "rest", "wait", "sit", "help", "inventory", "pack")):
+        return False
+    if text.startswith(("look at ", "look into ")):
+        return False
+    return True
+
+
 def plate_pending(beat: dict, previous_id: str | None, same_place: bool, world: str) -> dict | None:
     if not beat.get("illustrate"):
         return None
@@ -331,7 +341,11 @@ def act(payload: dict) -> dict:
         "cast": updated.get("cast") or [],
         "pressure": updated.get("pressure") or "",
         "image_response_id": previous_id,
-        "plate_pending": plate_pending(beat, previous_id, same_place, world_line(updated)),
+        "plate_pending": (
+            plate_pending(beat, previous_id, same_place, world_line(updated))
+            if action_wants_plate(action)
+            else None
+        ),
     }
 
 

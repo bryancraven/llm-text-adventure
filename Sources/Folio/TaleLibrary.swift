@@ -241,9 +241,15 @@ enum TaleLibrary {
             plateBase64: nil
         )
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(tale) else { return }
-        try? data.write(to: folder.appendingPathComponent("tale.json"), options: .atomic)
+        encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(tale),
+              var text = String(data: data, encoding: .utf8)
+        else { return }
+        text = text.replacingOccurrences(of: " : ", with: ": ")
+        if !text.hasSuffix("\n") {
+            text.append("\n")
+        }
+        try? text.write(to: folder.appendingPathComponent("tale.json"), atomically: true, encoding: .utf8)
     }
 
     static func session(from tale: TaleFile, folder: URL) -> AdventureSession {

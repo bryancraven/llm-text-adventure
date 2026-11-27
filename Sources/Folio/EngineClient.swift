@@ -17,7 +17,26 @@ struct EngineClient: Narrator {
         return URLSession(configuration: config)
     }()
 
+    @MainActor private static var probed: (online: Bool, at: Date)?
+
+    @MainActor
     static func available() async -> Bool {
+        if let probed {
+            let age = Date().timeIntervalSince(probed.at)
+            if probed.online, age < 4 { return true }
+            if !probed.online, age < 1 { return false }
+        }
+        let online = await probe()
+        probed = (online, Date())
+        return online
+    }
+
+    @MainActor
+    static func noteOffline() {
+        probed = (false, Date())
+    }
+
+    private static func probe() async -> Bool {
         var request = URLRequest(url: root.appendingPathComponent("health"))
         request.httpMethod = "GET"
         do {

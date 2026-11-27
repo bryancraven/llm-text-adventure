@@ -12,7 +12,9 @@ A new tale needs the engine. If it is not running, the sentence stays in the pro
 
 ## A tale in play
 
-The log stays above the current beat. The words arrive first. If the turn needs a picture, the marker says `painting` until the plate is ready, and you can read the beat while it does.
+On a new tale the beat sits just above the prompt. Once the log has lines, the prompt returns to the bottom.
+
+The words arrive first. A look around or a change of place can ask for a picture, and the marker says `painting` until it is ready. Examining what you carry, resting, or asking for help does not. You can read the beat while a plate is on the way.
 
 The rail keeps where you are, the one sentence of pressure, the two vitals, the open questions, and what you carry.
 
@@ -69,4 +71,6 @@ Each tale is a folder. `sessions/the-mill/tale.json` is the record: premise, voi
 
 ## Cache
 
-Each Muse call puts the standing rules first, then the tale card, then the transcript, and the live state last. That is the prefix Meta caches. Play turns share `folio-narrator`, openings share `folio-opening`, and plates share `folio-image`, kept for up to 24 hours. A long transcript is counted before it is sent, and trimmed only if it crowds the context window. The engine logs `cached_tokens` and `input_tokens` for each response. The first turn of a prefix reports zero cached tokens. The next turn should cache most of the input.
+Each Muse call puts the standing rules first, then the tale card, then the finished transcript, and the live state last. The line you just typed is only in that last part, so it does not break the cached prefix. Play turns share `folio-narrator`, openings share `folio-opening`, and plates share `folio-image`, kept for up to 24 hours. A long transcript is counted before it is sent, and trimmed only if it crowds the context window. The engine logs `cached_tokens` and `input_tokens` for each response. The first turn of a prefix reports zero cached tokens. The next turn should cache most of the input.
+
+The shell remembers for a few seconds whether the engine answered `/health`, so a turn does not pay for that check every time. A failure forgets the memory at once.

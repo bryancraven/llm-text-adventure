@@ -7,13 +7,11 @@ struct StoryColumn: View {
 
     var body: some View {
         if store.session.history.isEmpty {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    NowMarker(label: store.beatLabel)
-                    BeatBody(turn: store.session.current)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 0) {
+                NowMarker(label: store.beatLabel)
+                BeatBody(turn: store.session.current)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             storySplit
         }

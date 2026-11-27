@@ -121,6 +121,7 @@ final class SessionStore {
         pending?.cancel()
         pending = Task {
             guard await EngineClient.available() else {
+                EngineClient.noteOffline()
                 libraryError = "The engine is not running. Start it with withmeta python3 backend/app.py"
                 linkLabel = "no engine"
                 return
@@ -195,8 +196,10 @@ final class SessionStore {
                 followPlate(plate, on: next.turns.last?.id)
             } catch {
                 guard !Task.isCancelled else { return }
+                EngineClient.noteOffline()
                 session = basis
                 statusNote = (error as? LocalizedError)?.errorDescription ?? "The engine did not answer."
+                linkLabel = linkText(online: false)
                 persist()
                 isListening = false
             }

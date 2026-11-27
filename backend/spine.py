@@ -411,7 +411,16 @@ def turn_messages(session: dict, action: str, flow: dict, turns: list | None = N
     so a change in health or the action does not invalidate the earlier tokens.
     """
     messages = [{"role": "user", "content": tale_card(session, flow)}]
-    source = session.get("turns") or [] if turns is None else turns
+    source = list(session.get("turns") or [] if turns is None else turns)
+    # The line just typed is the ACTION below. Leaving it out of the transcript
+    # keeps the cached prefix on completed turns only.
+    if (
+        source
+        and isinstance(source[-1], dict)
+        and source[-1].get("kind") == "player"
+        and str(source[-1].get("text") or "").strip() == action.strip()
+    ):
+        source = source[:-1]
     for turn in source:
         if not isinstance(turn, dict):
             continue

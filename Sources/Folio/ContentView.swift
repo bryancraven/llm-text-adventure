@@ -12,12 +12,18 @@ struct ContentView: View {
             )
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    if store.screen == .library {
-                        LibraryView()
-                    } else {
+                    if store.screen == .playing, store.session.history.isEmpty {
                         StoryColumn()
+                        Composer()
+                        Spacer(minLength: 0)
+                    } else {
+                        if store.screen == .library {
+                            LibraryView()
+                        } else {
+                            StoryColumn()
+                        }
+                        Composer()
                     }
-                    Composer()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
