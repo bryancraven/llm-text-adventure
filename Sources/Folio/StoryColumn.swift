@@ -126,22 +126,63 @@ private struct HistoryTurn: View {
     }
 }
 
-private struct NowMarker: View {
-    var label: String
+struct StatusSpinner: View {
+    var active: Bool
+    var size: CGFloat = 14
+    var resting: Color = Theme.mist
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let frames = Array("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 
     var body: some View {
-        HStack(spacing: 12) {
+        Group {
+            if active, !reduceMotion {
+                TimelineView(.animation(minimumInterval: 0.09)) { timeline in
+                    let tick = Int(timeline.date.timeIntervalSinceReferenceDate / 0.09)
+                    Text(String(frames[tick % frames.count]))
+                }
+            } else if active {
+                Text("…")
+            } else {
+                Text(">")
+            }
+        }
+        .font(Theme.mono(size))
+        .foregroundStyle(active ? Theme.wick : resting)
+        .frame(width: size + 4, alignment: .leading)
+        .accessibilityHidden(true)
+    }
+}
+
+struct StatusLine: View {
+    var label: String
+    var horizontalPadding: CGFloat = 36
+
+    private var spinning: Bool { label != "now" }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if spinning {
+                StatusSpinner(active: true, size: 13)
+            }
             Text(label)
                 .font(Theme.mono(12))
-                .foregroundStyle(label == "now" ? Theme.wick : Theme.mist)
-                .frame(width: 72, alignment: .leading)
+                .foregroundStyle(spinning ? Theme.mist : Theme.wick)
             Rectangle()
                 .fill(Theme.line)
                 .frame(height: 1)
         }
-        .padding(.horizontal, 36)
+        .padding(.horizontal, horizontalPadding)
         .frame(height: 36)
-        .accessibilityLabel(label == "now" ? "Now" : label)
+        .accessibilityLabel(spinning ? label : "Now")
+    }
+}
+
+private struct NowMarker: View {
+    var label: String
+
+    var body: some View {
+        StatusLine(label: label)
     }
 }
 

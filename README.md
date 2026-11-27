@@ -14,7 +14,7 @@ A new tale needs the engine. If it is not running, the sentence stays in the pro
 
 On a new tale the beat sits just above the prompt. Once the log has lines, the prompt returns to the bottom.
 
-The words arrive first. A look around or a change of place can ask for a picture, and the marker says `painting` until it is ready. Examining what you carry, resting, or asking for help does not. You can read the beat while a plate is on the way.
+While a reply is on the way, the prompt and the status line spin, the way a terminal does, and the word says `waiting`. A picture is drawn for the opening, and then on every fifth action. While that plate is coming, the spinner says `painting`, and you can already read the beat.
 
 The rail keeps where you are, the one sentence of pressure, the two vitals, the open questions, and what you carry.
 

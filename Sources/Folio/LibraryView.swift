@@ -19,17 +19,7 @@ struct LibraryView: View {
                     }
                 }
                 if store.isListening {
-                    HStack(spacing: 12) {
-                        Text("listening")
-                            .font(Theme.mono(12))
-                            .foregroundStyle(Theme.mist)
-                        Rectangle()
-                            .fill(Theme.line)
-                            .frame(height: 1)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .frame(maxWidth: Theme.measure, alignment: .leading)
-                    .accessibilityLabel("The tale is being made")
+                    StatusLine(label: "waiting", horizontalPadding: 0)
                 }
                 if let libraryError = store.libraryError, !libraryError.isEmpty {
                     Text(libraryError)

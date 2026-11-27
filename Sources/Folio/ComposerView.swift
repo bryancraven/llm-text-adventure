@@ -37,11 +37,12 @@ struct Composer: View {
 
     private var prompt: some View {
         HStack(alignment: .top, spacing: 12) {
-            Text(">")
-                .font(Theme.mono(16))
-                .foregroundStyle(store.promptFocused ? Theme.wick : Theme.mist)
-                .padding(.top, 2)
-                .accessibilityHidden(true)
+            StatusSpinner(
+                active: store.isListening || store.statusNote == "painting",
+                size: 16,
+                resting: store.promptFocused ? Theme.wick : Theme.mist
+            )
+            .padding(.top, 1)
 
             ZStack(alignment: .topLeading) {
                 if store.draft.isEmpty {

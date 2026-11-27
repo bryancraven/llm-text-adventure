@@ -123,6 +123,17 @@ def main() -> None:
         assert scaled["vitals"]["stamina_max"] == 10
         assert "Begin inside the trouble" in spine.render_instructions(flow, opening=True)
 
+        bare = {"turns": [{"kind": "player", "text": "look"}], "image_response_id": None}
+        assert spine.due_for_plate(bare)
+        plated = {
+            "turns": [{"kind": "narrator", "text": "You arrive.", "plate": "mill-dusk"}]
+            + [{"kind": "player", "text": f"act {n}"} for n in range(1, 5)],
+            "image_response_id": None,
+        }
+        assert not spine.due_for_plate(plated)
+        plated["turns"].append({"kind": "player", "text": "act 5"})
+        assert spine.due_for_plate(plated)
+
         crowded = dict(mill)
         crowded["threads"] = [
             {"id": f"t{i}", "name": f"Thread {i}", "status": "open", "stake": "x"} for i in range(4)

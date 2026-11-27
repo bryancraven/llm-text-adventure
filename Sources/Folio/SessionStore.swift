@@ -65,7 +65,7 @@ final class SessionStore {
     }
 
     var beatLabel: String {
-        if isListening { return "listening" }
+        if isListening { return "waiting" }
         if statusNote == "painting" { return "painting" }
         return "now"
     }

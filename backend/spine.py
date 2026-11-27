@@ -337,11 +337,31 @@ def render_instructions(flow: dict, opening: bool) -> str:
             "Change the vitals only when the action spends or restores them, and keep them inside their maximums."
             + ("" if opening else " Do not change the maximums."),
             "Carried things stay until you change them. item_updates adds or revises. drop_items removes by id. An item you do not mention is still carried.",
-            "Set illustrate true on an arrival, a look, or a real change of scene. Leave it false when the player examines something carried, rests, or asks for help.",
-            "image_prompt is a new plate. image_edit is only the change when a plate of this same place already exists.",
+            "Always fill image_prompt with the scene as it looks now. The shell draws the opening, and then every fifth action. illustrate is only a hint.",
+            "image_edit is only the change when a plate of this same place already exists.",
             shape,
     ]
     return "\n".join(line for line in lines if line)
+
+
+def due_for_plate(session: dict, every: int = 5) -> bool:
+    """The opening plate is separate. After that, draw on every fifth player action.
+
+    A tale that has never had a plate still draws on the next action.
+    """
+    turns = session.get("turns") or []
+    has_plate = bool(session.get("image_response_id")) or any(
+        isinstance(turn, dict) and (turn.get("plate") or turn.get("plate_file"))
+        for turn in turns
+    )
+    if not has_plate:
+        return True
+    player_turns = sum(
+        1
+        for turn in turns
+        if isinstance(turn, dict) and turn.get("kind") == "player" and str(turn.get("text") or "").strip()
+    )
+    return player_turns > 0 and player_turns % every == 0
 
 
 def tale_card(session: dict, flow: dict) -> str:

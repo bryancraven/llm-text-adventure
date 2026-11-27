@@ -11,7 +11,7 @@
   "pace_hint": "Press one live thread. Do not resolve two threads in one turn, and do not close a thread unless the action actually finished it.",
   "names_hint": "Do not invent a new named person unless the action put someone in the world.",
   "opening_hint": "Begin inside the trouble, not at a menu or a waking-up. Carry two to four things. Open one to three threads. Name one pressure.",
-  "image_hint": "image_prompt matches this tale's period, light, and materials. It is not a generic fantasy painting. No words, letters, or captions in the picture.",
+  "image_hint": "Always describe the current scene in image_prompt, in this tale's period, light, and materials. The shell draws a picture at the opening and then every fifth action. No words or letters in the picture.",
   "max_open_threads": 4,
   "max_facts": 12,
   "max_cast": 8,
