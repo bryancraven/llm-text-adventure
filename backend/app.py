@@ -80,9 +80,13 @@ def note_usage(body: dict) -> None:
     details = usage.get("input_tokens_details") or {}
     cached = details.get("cached_tokens", 0)
     incoming = usage.get("input_tokens")
+    output = usage.get("output_tokens")
+    reasoning = (usage.get("output_tokens_details") or {}).get("reasoning_tokens", 0)
     if incoming is None:
         return
-    sys.stderr.write(f"cache cached_tokens={cached} input_tokens={incoming}\n")
+    sys.stderr.write(
+        f"cache cached_tokens={cached} input_tokens={incoming} output_tokens={output} reasoning_tokens={reasoning}\n"
+    )
 
 
 def post_model(path: str, payload: dict, timeout: int) -> dict:
@@ -189,8 +193,18 @@ def image_bytes(body: dict) -> bytes | None:
             if isinstance(result, str) and result.strip():
                 return base64.b64decode(result)
     for item in body.get("data") or []:
-        if isinstance(item, dict) and isinstance(item.get("b64_json"), str):
-            return base64.b64decode(item["b64_json"])
+        if not isinstance(item, dict):
+            continue
+        encoded = item.get("b64_json")
+        if isinstance(encoded, str) and encoded.strip():
+            return base64.b64decode(encoded)
+        url = item.get("url")
+        if isinstance(url, str) and url.startswith("https://"):
+            try:
+                with urllib.request.urlopen(url, timeout=30) as response:
+                    return response.read()
+            except (urllib.error.URLError, TimeoutError):
+                return None
     return None
 
 
@@ -216,6 +230,9 @@ def narrate(session: dict, action: str) -> tuple[dict, dict]:
         "model": TEXT_MODEL,
         "instructions": render_instructions(flow, opening=False),
         "input": messages,
+        # Spark thinks at "high" unless told otherwise. A tale turn is a short
+        # reply, so the short reasoning pass is the one that keeps it quick.
+        "reasoning": {"effort": "minimal"},
         **cache_fields("narrator"),
     }
     if len(turns) >= COUNT_AFTER_TURNS:
@@ -250,28 +267,21 @@ def spoken_narration(parsed: dict, body: dict) -> str:
 def illustrate(tale: dict, previous_id: str | None, same_place: bool, world: str = "") -> tuple[bytes | None, str | None]:
     if not tale["illustrate"]:
         return None, previous_id
-    edit = tale["image_edit"]
-    if previous_id and same_place and edit:
-        payload = {
-            "model": IMAGE_MODEL,
-            "previous_response_id": previous_id,
-            "input": edit,
-            **cache_fields("image"),
-        }
-    else:
-        scene = tale["image_prompt"] or tale["narration"]
-        if world:
-            scene = f"{world}\n\n{scene}"
-        payload = {
-            "model": IMAGE_MODEL,
-            "instructions": plate_style(),
-            "input": scene,
-            **cache_fields("image"),
-        }
-    body = post_model("/responses", payload, timeout=150)
-    picture = image_bytes(body)
-    response_id = body.get("id") if isinstance(body.get("id"), str) else previous_id
-    return picture, response_id
+    scene = tale["image_prompt"] or tale["narration"]
+    if world:
+        scene = f"{world}\n\n{scene}"
+    scene = f"{scene}\n\n{plate_style()}"
+    # One-shot generation. The responses image path can wander off and search
+    # before it draws, which is why a plate felt slower than the tale.
+    try:
+        body = post_model(
+            "/images/generations",
+            {"model": IMAGE_MODEL, "prompt": scene[:6000], "n": 1, "size": "1792x1024"},
+            timeout=70,
+        )
+    except MuseError:
+        return None, previous_id
+    return image_bytes(body), previous_id
 
 
 def public_tale(session: dict, narration: str, plate: bytes | None, image_id: str | None) -> dict:
@@ -381,6 +391,7 @@ def create_tale(premise: str) -> dict:
             "model": TEXT_MODEL,
             "instructions": render_instructions(flow, opening=True),
             "input": f"PREMISE\n{premise}",
+            "reasoning": {"effort": "minimal"},
             **cache_fields("opening"),
         },
         timeout=90,

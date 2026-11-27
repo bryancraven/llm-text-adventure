@@ -14,7 +14,9 @@ A new tale needs the engine. If it is not running, the sentence stays in the pro
 
 On a new tale the beat sits just above the prompt. Once the log has lines, the prompt returns to the bottom.
 
-While a reply is on the way, the prompt and the status line spin, the way a terminal does, and the word says `waiting`. A picture is drawn for the opening, and then on every fifth action. While that plate is coming, the spinner says `painting`, and you can already read the beat.
+While a reply is on the way, the prompt and the status line spin, the way a terminal does, and the word says `waiting`. A picture is drawn for the opening, and then on every fifth action. A tale that never got one draws on the next look. While that plate is coming, the spinner says `painting`, and you can already read the beat.
+
+Muse Spark thinks before it writes. Left alone it thinks at a high effort, which is why a short reply could sit there. Tale turns ask for `minimal`, the shortest pass it allows. The wait that remains is the API itself.
 
 The rail keeps where you are, the one sentence of pressure, the two vitals, the open questions, and what you carry.
 

@@ -122,7 +122,26 @@ final class SessionStore {
         statusNote = nil
         screen = .playing
         focusTick += 1
-        Task { await refreshLink() }
+        let turnID = loaded.current?.id
+        let prompt = loaded.current?.text ?? loaded.place.name
+        let world = [loaded.voice, loaded.place.name, loaded.place.note]
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+        let missingPlate = loaded.current?.hasPlate != true
+        Task {
+            _ = await prepareEngine()
+            guard session.id == loaded.id, missingPlate else { return }
+            followPlate(
+                PlatePending(
+                    imagePrompt: prompt,
+                    imageEdit: "",
+                    previousId: nil,
+                    samePlace: false,
+                    world: world
+                ),
+                on: turnID
+            )
+        }
     }
 
     private func persist() {
@@ -244,7 +263,7 @@ final class SessionStore {
             } catch {
                 guard !Task.isCancelled else { return }
                 if statusNote == "painting" {
-                    statusNote = nil
+                    statusNote = "The picture did not come back."
                 }
             }
         }
