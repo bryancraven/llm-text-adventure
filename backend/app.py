@@ -233,6 +233,7 @@ def narrate(session: dict, action: str) -> tuple[dict, dict]:
         # Spark thinks at "high" unless told otherwise. A tale turn is a short
         # reply, so the short reasoning pass is the one that keeps it quick.
         "reasoning": {"effort": "minimal"},
+        "max_output_tokens": 900,
         **cache_fields("narrator"),
     }
     if len(turns) >= COUNT_AFTER_TURNS:
@@ -328,6 +329,8 @@ def act(payload: dict) -> dict:
     if not action:
         raise MuseError("Say what you do.")
     updated, beat = narrate(payload, action)
+    draw = due_for_plate(payload)
+    sys.stderr.write(f"plate {'yes' if draw else 'no'}\n")
     previous_place = str((payload.get("place") or {}).get("name") or "")
     same_place = str((updated.get("place") or {}).get("name") or "") == previous_place
     previous_id = payload.get("image_response_id")
@@ -350,7 +353,7 @@ def act(payload: dict) -> dict:
                 same_place,
                 world_line(updated),
             )
-            if due_for_plate(payload)
+            if draw
             else None
         ),
     }
@@ -392,6 +395,7 @@ def create_tale(premise: str) -> dict:
             "instructions": render_instructions(flow, opening=True),
             "input": f"PREMISE\n{premise}",
             "reasoning": {"effort": "minimal"},
+            "max_output_tokens": 1400,
             **cache_fields("opening"),
         },
         timeout=90,

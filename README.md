@@ -32,11 +32,15 @@ Labels are part of the tale, not the app. The Skiff says Hull, Charge, Leaks, an
 
 ![The Skiff. Hull 9/12, Charge 4/10, the last berth pressed, and a locker.](docs/ux/the-skiff.png)
 
+The corner says `muse` while the engine is answering, `starting` while it boots, `sample tale` for The Mill offline, and `no engine` otherwise. The full model is `muse-spark-1.3-contributor`, on the shortest reasoning pass it allows. A turn is capped so it cannot think forever.
+
+The rail says when the next picture is due. Click the place name to draft `look around`. If health or stamina changes, the amount shows above the prompt.
+
 The corner tells you who is answering:
 
 | Corner | What it means |
 | --- | --- |
-| `muse-spark-1.3-contributor` | The engine is up. Turns and new tales go to Muse. |
+| `muse` | The engine is up. Turns and new tales go to Muse Spark. |
 | `sample tale` | You are in The Mill and the engine is down. A local stand-in answers. |
 | `no engine` | Any other tale, with the engine down. Your line stays in the log. The reply waits. |
 
@@ -48,7 +52,7 @@ An engine failure is a note above the prompt. It is not written into the tale.
 make run
 ```
 
-That opens the shell on `sessions/` in this repo. Opening Folio also starts the engine, using `withmeta` from your login shell. The app never reads `MODEL_API_KEY`. The corner says `starting` while that comes up, then `muse-spark-1.3-contributor`. Quitting Folio, or closing the window, stops that engine. A program that is not this tale engine is left running.
+That opens the shell on `sessions/` in this repo. Opening Folio also starts the engine, using `withmeta` from your login shell. The app never reads `MODEL_API_KEY`. The corner says `starting` while that comes up, then `muse`. Quitting Folio, or closing the window, stops that engine. A program that is not this tale engine is left running.
 
 You can still start the engine yourself:
 

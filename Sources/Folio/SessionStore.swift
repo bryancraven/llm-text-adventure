@@ -64,6 +64,24 @@ final class SessionStore {
         return false
     }
 
+    /// How many actions remain before the next plate. Zero means the next one.
+    var actionsUntilPlate: Int {
+        if !session.turns.contains(where: \.hasPlate) {
+            return 0
+        }
+        let played = session.turns.filter { $0.kind == .player }.count
+        let into = played % 5
+        return into == 0 ? 5 : 5 - into
+    }
+
+    var platePace: String {
+        actionsUntilPlate == 0 ? "picture next" : "picture in \(actionsUntilPlate)"
+    }
+
+    var isBusy: Bool {
+        isListening || statusNote == "painting" || linkLabel == "starting"
+    }
+
     var beatLabel: String {
         if isListening { return "waiting" }
         if statusNote == "painting" { return "painting" }
@@ -72,7 +90,7 @@ final class SessionStore {
 
     private func linkText(online: Bool) -> String {
         if online {
-            return "muse-spark-1.3-contributor"
+            return "muse"
         }
         if screen == .playing, session.id == "the-mill" {
             return "sample tale"
@@ -223,8 +241,9 @@ final class SessionStore {
                     return
                 }
                 guard !Task.isCancelled else { return }
+                let hurt = vitalNote(from: basis.vitals, to: next.vitals, labels: next.labels)
                 session = next
-                statusNote = nil
+                statusNote = plate == nil ? hurt : nil
                 persist()
                 catalog = TaleLibrary.summaries()
                 isListening = false
@@ -267,6 +286,25 @@ final class SessionStore {
                 }
             }
         }
+    }
+
+    func draftLookAround() {
+        draft = "look around"
+        recallCursor = nil
+        focusTick += 1
+    }
+
+    private func vitalNote(from before: Vitals, to after: Vitals, labels: ShellLabels) -> String? {
+        var parts: [String] = []
+        if after.health != before.health {
+            let delta = after.health - before.health
+            parts.append("\(labels.condition) \(delta > 0 ? "+" : "")\(delta)")
+        }
+        if after.stamina != before.stamina {
+            let delta = after.stamina - before.stamina
+            parts.append("\(labels.reserve) \(delta > 0 ? "+" : "")\(delta)")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "  ")
     }
 
     func draftLook(_ thread: StoryThread) {

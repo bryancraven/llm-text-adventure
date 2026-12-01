@@ -8,10 +8,17 @@ struct RailView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(store.session.place.name)
-                    .font(Theme.prose(20))
-                    .foregroundStyle(Theme.paper)
-                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    store.draftLookAround()
+                } label: {
+                    Text(store.session.place.name)
+                        .font(Theme.prose(20))
+                        .foregroundStyle(Theme.paper)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .help("Draft look around")
                 Text(store.session.place.note)
                     .font(Theme.chrome(12))
                     .foregroundStyle(Theme.mist)
@@ -48,6 +55,12 @@ struct RailView: View {
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 18)
+
+            Text(store.platePace)
+                .font(Theme.mono(11))
+                .foregroundStyle(Theme.mist)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 14)
 
             rule
 

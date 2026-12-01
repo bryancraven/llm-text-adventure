@@ -38,11 +38,17 @@ struct Composer: View {
     private var prompt: some View {
         HStack(alignment: .top, spacing: 12) {
             StatusSpinner(
-                active: store.isListening || store.statusNote == "painting",
+                active: store.isBusy,
                 size: 16,
-                resting: store.promptFocused ? Theme.wick : Theme.mist
+                resting: store.promptFocused || store.isBusy ? Theme.wick : Theme.mist
             )
             .padding(.top, 1)
+            if store.isBusy {
+                Text(store.isListening ? "waiting" : "painting")
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.mist)
+                    .padding(.top, 4)
+            }
 
             ZStack(alignment: .topLeading) {
                 if store.draft.isEmpty {
