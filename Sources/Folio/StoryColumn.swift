@@ -2,99 +2,80 @@ import SwiftUI
 
 struct StoryColumn: View {
     @Environment(SessionStore.self) private var store
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var beatContentHeight: CGFloat = 360
 
     var body: some View {
-        if store.session.history.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                NowMarker(label: store.beatLabel)
-                BeatBody(turn: store.session.current)
+        ZStack(alignment: .topTrailing) {
+            TranscriptList(
+                turns: store.session.turns,
+                latestNarratorID: store.session.current?.id,
+                status: store.beatLabel
+            )
+            if let plate = store.session.latestPlate {
+                FloatingPlate(turn: plate)
+                    .padding(.top, 18)
+                    .padding(.trailing, 22)
+                    .allowsHitTesting(false)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            storySplit
         }
-    }
-
-    private var storySplit: some View {
-        GeometryReader { geo in
-            let marker: CGFloat = 36
-            let maxBeat = min(560, geo.size.height * 0.68)
-            let beat = min(max(beatContentHeight, 72), maxBeat)
-            let history = max(88, geo.size.height - beat - marker)
-
-            VStack(spacing: 0) {
-                HistoryList(turns: store.session.history, viewport: history)
-                    .frame(height: history)
-
-                NowMarker(label: store.beatLabel)
-
-                ScrollView {
-                    BeatBody(turn: store.session.current)
-                        .background {
-                            GeometryReader { inner in
-                                Color.clear.preference(key: BeatHeightKey.self, value: inner.size.height)
-                            }
-                        }
-                }
-                .scrollDisabled(beatContentHeight <= maxBeat + 1)
-                .frame(height: beat)
-            }
-            .onPreferenceChange(BeatHeightKey.self) { height in
-                guard height > 1, abs(height - beatContentHeight) > 1 else { return }
-                beatContentHeight = height
-            }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: beat)
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-private struct BeatHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
-private struct HistoryList: View {
+private struct TranscriptList: View {
     var turns: [Turn]
-    var viewport: CGFloat
+    var latestNarratorID: UUID?
+    var status: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Spacer(minLength: 0)
-                    ForEach(turns) { turn in
-                        HistoryTurn(turn: turn)
-                            .id(turn.id)
+        GeometryReader { geo in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 22) {
+                        if turns.isEmpty {
+                            Text("The page is blank.")
+                                .font(Theme.prose(18))
+                                .foregroundStyle(Theme.mist)
+                        }
+                        ForEach(turns) { turn in
+                            TranscriptTurn(turn: turn, prominent: turn.id == latestNarratorID)
+                                .id(turn.id)
+                        }
+                        if status != "now" {
+                            StatusLine(label: status, horizontalPadding: 0)
+                                .id("status")
+                        }
+                        Color.clear.frame(height: 8).id("transcript-end")
                     }
-                    Color.clear
-                        .frame(height: 4)
-                        .id("history-end")
+                    .padding(.horizontal, 36)
+                    .padding(.top, 200)
+                    .padding(.bottom, 18)
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .bottomLeading)
                 }
-                .padding(.horizontal, 36)
-                .padding(.top, 22)
-                .padding(.bottom, 12)
-                .frame(maxWidth: .infinity, minHeight: viewport, alignment: .bottomLeading)
+                .defaultScrollAnchor(.bottom)
+                .onAppear { scrollToEnd(proxy) }
+                .onChange(of: turns.last?.id) { scrollToEnd(proxy, animated: !reduceMotion) }
+                .onChange(of: status) { scrollToEnd(proxy, animated: !reduceMotion) }
             }
-            .defaultScrollAnchor(.bottom)
-            .onAppear { scrollToEnd(proxy) }
-            .onChange(of: turns.last?.id) { scrollToEnd(proxy) }
-            .onChange(of: viewport) { scrollToEnd(proxy) }
         }
     }
 
-    private func scrollToEnd(_ proxy: ScrollViewProxy) {
+    private func scrollToEnd(_ proxy: ScrollViewProxy, animated: Bool = false) {
         DispatchQueue.main.async {
-            proxy.scrollTo("history-end", anchor: .bottom)
+            if animated {
+                withAnimation(.easeOut(duration: 0.28)) {
+                    proxy.scrollTo("transcript-end", anchor: .bottom)
+                }
+            } else {
+                proxy.scrollTo("transcript-end", anchor: .bottom)
+            }
         }
     }
 }
 
-private struct HistoryTurn: View {
+private struct TranscriptTurn: View {
     var turn: Turn
+    var prominent: Bool
 
     var body: some View {
         Group {
@@ -114,9 +95,9 @@ private struct HistoryTurn: View {
                 .accessibilityLabel("You said: \(turn.text)")
             } else {
                 Text(turn.text)
-                    .font(Theme.prose(16))
-                    .foregroundStyle(Theme.paper.opacity(0.86))
-                    .lineSpacing(4)
+                    .font(Theme.prose(prominent ? 18 : 16))
+                    .foregroundStyle(prominent ? Theme.paper : Theme.paper.opacity(0.78))
+                    .lineSpacing(prominent ? 6 : 4)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Tale: \(turn.text)")
@@ -178,41 +159,20 @@ struct StatusLine: View {
     }
 }
 
-private struct NowMarker: View {
-    var label: String
+private struct FloatingPlate: View {
+    var turn: Turn
 
     var body: some View {
-        StatusLine(label: label)
-    }
-}
-
-private struct BeatBody: View {
-    var turn: Turn?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if let turn, turn.hasPlate {
-                PlateView(name: turn.plate, data: turn.plateData)
+        PlateView(name: turn.plate, data: turn.plateData)
+            .frame(width: 300)
+            .padding(8)
+            .background(Theme.well)
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .stroke(Theme.line, lineWidth: 1)
             }
-            if let turn {
-                Text(turn.text)
-                    .font(Theme.prose(18))
-                    .foregroundStyle(Theme.paper)
-                    .lineSpacing(6)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: Theme.measure, alignment: .leading)
-                    .accessibilityLabel("Now: \(turn.text)")
-            } else {
-                Text("The page is blank.")
-                    .font(Theme.prose(18))
-                    .foregroundStyle(Theme.mist)
-            }
-        }
-        .padding(.horizontal, 36)
-        .padding(.top, 4)
-        .padding(.bottom, 18)
-        .frame(maxWidth: .infinity, alignment: .leading)
+            .shadow(color: .black.opacity(0.55), radius: 22, y: 12)
     }
 }
 
@@ -235,7 +195,7 @@ private struct PlateView: View {
             Image(nsImage: image)
                 .resizable()
                 .aspectRatio(16 / 9, contentMode: .fit)
-                .frame(maxWidth: 480)
+                .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 2, style: .continuous)

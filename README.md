@@ -12,7 +12,7 @@ A new tale needs the engine. If it is not running, the sentence stays in the pro
 
 ## A tale in play
 
-On a new tale the beat sits just above the prompt. Once the log has lines, the prompt returns to the bottom.
+Every line, yours and the tale's, joins one log and moves up when the next line arrives. The newest picture stays in a pane that floats over the top of that log, so it does not scroll away.
 
 While a reply is on the way, the prompt and the status line spin, the way a terminal does, and the word says `waiting`. A picture is drawn for the opening, and then on every fifth action. A tale that never got one draws on the next look. While that plate is coming, the spinner says `painting`, and you can already read the beat.
 

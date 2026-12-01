@@ -138,6 +138,11 @@ struct AdventureSession: Equatable, Sendable {
         turns.last { $0.kind == .narrator }
     }
 
+    /// The newest picture, even after later lines have no plate of their own.
+    var latestPlate: Turn? {
+        turns.last { $0.hasPlate }
+    }
+
     /// Everything except the latest narrator beat. A player line typed while
     /// the next beat is still arriving stays in the log.
     var history: [Turn] {
