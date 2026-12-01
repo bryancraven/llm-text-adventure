@@ -71,6 +71,11 @@ struct FolioApp: App {
                     store.showLibrary()
                 }
                 .keyboardShortcut("n", modifiers: .command)
+                Button("Step Back") {
+                    store.undoTurn()
+                }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+                .disabled(store.undoSnapshot == nil)
             }
         }
     }

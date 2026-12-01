@@ -52,12 +52,7 @@ struct SampleNarrator: Narrator {
         let lanternLit = session.inventory.first { $0.id == "lantern" }?.note == "lit"
 
         func say(_ text: String, plate: String? = nil) {
-            var turn = Turn(kind: .narrator, text: text, plate: plate)
-            if plate == nil, session.place.name == here, let previous = session.current {
-                turn.plate = previous.plate
-                turn.plateData = previous.plateData
-            }
-            session.turns.append(turn)
+            session.turns.append(Turn(kind: .narrator, text: text, plate: plate))
         }
 
         if q == "help" || q == "?" {

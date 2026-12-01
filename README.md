@@ -14,7 +14,11 @@ A new tale needs the engine. If it is not running, the sentence stays in the pro
 
 Every line, yours and the tale's, joins one log and moves up when the next line arrives. The newest picture stays in a pane that floats over the top of that log, so it does not scroll away.
 
-While a reply is on the way, the prompt and the status line spin, the way a terminal does, and the word says `waiting`. A picture is drawn for the opening, and then on every fifth action. A tale that never got one draws on the next look. While that plate is coming, the spinner says `painting`, and you can already read the beat.
+While a reply is on the way, the prompt and the status line spin, the way a terminal does, and the word says `waiting`. A picture is drawn for the opening. After that, the next one waits a rolled number of actions, from one to five, and the roll happens again after each picture. A tale that never got one draws on the next look. While that plate is coming, the spinner says `painting`, and you can already read the beat.
+
+The rail keeps a 16-bit portrait of you. It is drawn with the opening, and redrawn when your health, your place, or what you carry changes. The shell around it uses the same small dusk palette: hard frames, monospaced labels, and the story still set in a reading face.
+
+When the tale already has pictures, the next plate is drawn with the last two as references. The prompt tells Muse those pictures are there to match the illustration style, and the setting only where the scene is still in that place. It then describes the tale and the new scene. The first plate of a tale has nothing to refer to, so it is drawn from the words alone.
 
 Muse Spark thinks before it writes. Left alone it thinks at a high effort, which is why a short reply could sit there. Tale turns ask for `minimal`, the shortest pass it allows. The wait that remains is the API itself.
 
@@ -34,7 +38,7 @@ Labels are part of the tale, not the app. The Skiff says Hull, Charge, Leaks, an
 
 The corner says `muse` while the engine is answering, `starting` while it boots, `sample tale` for The Mill offline, and `no engine` otherwise. The full model is `muse-spark-1.3-contributor`, on the shortest reasoning pass it allows. A turn is capped so it cannot think forever.
 
-The rail says when the next picture is due. Click the place name to draft `look around`. If health or stamina changes, the amount shows above the prompt.
+The rail says when the next picture is due. A picture stays on the beat that earned it, so later lines in the same place do not restart that count. Click the place name to draft `look around`. If health or stamina changes, the amount shows above the prompt. Threads, the pack, and the record scroll together under the portrait. The record lists the facts, the people, and the written look. Strike a fact with ×. Click a name to correct it. Click `look` to edit the written face and clothes. An edit made while a reply is on the way is kept. `step back`, or Shift-Command-Z, undoes the last exchange, record included, and still does so after you leave the tale and come back. A tale ends when every question is done and the reply includes a closing sentence. A quiet question still counts as unfinished. The prompt then closes on that line, and step back is the way into it again. While a picture is painting, the next line waits.
 
 The corner tells you who is answering:
 
@@ -62,13 +66,13 @@ withmeta python3 backend/app.py
 
 `make engine` is the same command.
 
-The narrator is `muse-spark-1.3-contributor`. Plates are `muse-image-1.0`. The prose returns from `/act`. The picture is a later call to `/plate`.
+The narrator is `muse-spark-1.3-contributor`. Plates and the portrait are `muse-image-1.0`. The prose returns from `/act`. The picture is a later call to `/plate`, and the portrait is `/portrait`. The first plate also draws a reference sheet, the person and the home place on a plain ground, and keeps it. Later plates send that sheet, and the latest picture of the room only when the scene has not moved. Search stays off for that draw.
 
 ## What the engine keeps
 
 The model proposes a change. The engine decides what is kept.
 
-- Threads, facts, and people you did not mention stay. A fifth open thread is filed as quiet. An ninth person is ignored.
+- Threads, facts, and people you did not mention stay. A fifth open thread is filed as quiet. A ninth person is ignored.
 - Carried things stay unless the turn names them in `drop_items`.
 - A turn may spend or restore health and stamina. It may not change their maximums.
 - If the reply is raw JSON instead of narration, that blob is not shown.

@@ -133,6 +133,147 @@ def main() -> None:
         assert not spine.due_for_plate(plated)
         plated["turns"].append({"kind": "player", "text": "act 5"})
         assert spine.due_for_plate(plated)
+        soon = {
+            "has_plate": True,
+            "actions_since_plate": 1,
+            "plate_gap": 1,
+            "turns": [{"kind": "narrator", "text": "You arrive.", "plate": "mill-dusk"}],
+        }
+        assert spine.due_for_plate(soon)
+        soon["plate_gap"] = 3
+        assert not spine.due_for_plate(soon)
+        assert spine.roll_plate_gap() in {1, 2, 3, 4, 5}
+
+        locked = spine.apply_turn(
+            {"visual_lock": "a scar through the left brow", "place": {"name": "The mill house", "note": ""}, "places": []},
+            {"visual_lock": "someone else", "place_light": "dusk", "place_materials": "wet timber", "place_fixed": "the stopped wheel"},
+            flow,
+        )
+        assert locked["visual_lock"] == "a scar through the left brow"
+        assert locked["places"][0]["light"] == "dusk"
+        kept_card = spine.apply_turn(locked, {"place_name": "The mill house", "narration": "You wait."}, flow)
+        assert kept_card["places"][0]["materials"] == "wet timber"
+        named = spine.apply_turn(
+            {"cast": [{"id": "miller", "name": "Mara", "note": "", "look": "flour on the cuffs", "want": "", "last": ""}]},
+            {"cast_updates": [{"id": "miller", "name": "The miller", "look": "", "want": "the key"}]},
+            flow,
+        )
+        assert named["cast"][0]["name"] == "Mara"
+        assert named["cast"][0]["look"] == "flour on the cuffs"
+        assert named["cast"][0]["want"] == "the key"
+        closed = spine.apply_turn(
+            {
+                "ended": False,
+                "ending": "",
+                "pressure": "The wheel has to turn.",
+                "threads": [{"id": "wheel", "name": "Will the wheel turn", "status": "pressed", "stake": "Night is here."}],
+            },
+            {
+                "ending": "The wheel turns once, and the tale is done.",
+                "thread_updates": [{"id": "wheel", "status": "done"}],
+            },
+            flow,
+        )
+        assert closed["ended"] is True
+        assert closed["ending"].startswith("The wheel turns")
+        early = spine.apply_turn(
+            {
+                "threads": [
+                    {"id": "wheel", "name": "Will the wheel turn", "status": "pressed", "stake": "Night is here."},
+                    {"id": "map", "name": "Where did the river go", "status": "open", "stake": "The tear was cut."},
+                ]
+            },
+            {
+                "ending": "Too soon.",
+                "thread_updates": [
+                    {"id": "wheel", "status": "done"},
+                    {"id": "map", "status": "done"},
+                    {"id": "gate", "name": "Who bars the gate", "status": "pressed", "stake": "The door."},
+                ],
+            },
+            flow,
+        )
+        assert early["ended"] is False
+        assert early["ending"] == ""
+        assert sum(thread["status"] == "done" for thread in early["threads"]) == 1
+        assert sum(thread["status"] == "pressed" for thread in early["threads"]) == 1
+        full, settled = spine.apply_facts([f"fact {n}" for n in range(12)], ["a thirteenth"], [], 12)
+        assert full[-1] == "a thirteenth"
+        assert settled == ["fact 0"]
+        assert "fact 0" not in full
+        merged = spine.apply_cast(
+            [{"id": "mara", "name": "Mara", "note": "", "look": "flour", "want": "", "last": ""}],
+            [{"id": "the-miller", "name": "Mara", "want": "the key"}],
+            8,
+        )
+        assert len(merged) == 1 and merged[0]["id"] == "mara" and merged[0]["want"] == "the key"
+        same_room = spine.apply_turn(
+            {
+                "place": {"name": "The mill house", "note": ""},
+                "places": [{"id": "the-mill-house", "name": "The mill house", "light": "dusk", "materials": "timber", "fixed": "the wheel"}],
+            },
+            {"place_name": "Inside the mill house"},
+            flow,
+        )
+        assert same_room["place"]["name"] == "The mill house"
+        quiet = spine.apply_turn(
+            {
+                "threads": [
+                    {"id": "a", "name": "Will the wheel turn", "status": "pressed", "stake": "x"},
+                    {"id": "b", "name": "Who trimmed the wick", "status": "quiet", "stake": "y"},
+                ]
+            },
+            {"ending": "Done.", "thread_updates": [{"id": "a", "status": "done"}]},
+            flow,
+        )
+        assert quiet["ended"] is False
+        packed = spine.apply_inventory(
+            [{"id": "bread", "name": "Half loaf", "detail": "rye", "note": None}],
+            [{"id": "half-loaf", "name": "Half loaf", "detail": "a bite gone", "note": None}],
+            [],
+        )
+        assert [item["id"] for item in packed] == ["bread"]
+        assert packed[0]["detail"] == "a bite gone"
+        untouched = spine.apply_turn(
+            {"vitals": {"health": 18, "health_max": 24, "stamina": 11, "stamina_max": 20}, "visual_lock": ""},
+            {"health": 0, "health_max": 1, "stamina": "unchanged", "visual_lock": "a scar through the left brow"},
+            flow,
+        )
+        assert untouched["vitals"]["health"] == 18
+        assert untouched["vitals"]["stamina"] == 11
+        assert untouched["visual_lock"] == "a scar through the left brow"
+        assert spine._labels({"prompt": "prompt", "condition": "Hull"})["prompt"] == "What do you do?"
+        assert spine._labels({"prompt": "prompt", "condition": "Hull"})["condition"] == "Hull"
+        present = spine.live_state(
+            {
+                "place": {"name": "The mill house", "note": "dusk"},
+                "places": [{"id": "the-mill-house", "name": "The mill house", "light": "thin dusk", "materials": "timber", "fixed": "the wheel"}],
+                "cast": [
+                    {"id": "miller", "name": "Mara", "note": "", "look": "flour on the cuffs", "want": "the key", "last": ""},
+                    {"id": "other", "name": "Hess", "note": "", "look": "a red coat", "want": "", "last": ""},
+                ],
+                "turns": [{"kind": "narrator", "text": "Mara is at the wheel."}],
+                "labels": spine.DEFAULT_LABELS,
+                "vitals": {},
+                "inventory": [],
+                "threads": [],
+                "facts": [],
+                "pressure": "",
+            },
+            "look at Mara",
+            flow,
+        )
+        assert "flour on the cuffs" in present
+        present_names = present.split("PRESENT", 1)[-1].split("PRESSURE", 1)[0]
+        assert "Hess" not in present_names
+        assert "a red coat" in present
+        assert "thin dusk" in present
+        assert not spine._person_present({"id": "lena", "name": "Lena Ward"}, "you cannot go toward the stair.")
+        mark = spine.character_mark({"place": {"name": "Here"}, "vitals": {"health": 2, "stamina": 2}, "inventory": [], "visual_lock": "a"})
+        moved = spine.character_mark({"place": {"name": "There"}, "vitals": {"health": 2, "stamina": 2}, "inventory": [], "visual_lock": "a"})
+        winded = spine.character_mark({"place": {"name": "Here"}, "vitals": {"health": 2, "stamina": 9}, "inventory": [], "visual_lock": "a"})
+        assert mark != moved
+        assert mark == winded
 
         crowded = dict(mill)
         crowded["threads"] = [
@@ -146,6 +287,62 @@ def main() -> None:
         extra = next(thread for thread in held["threads"] if thread["id"] == "extra")
         assert extra["status"] == "quiet"
         assert all(thread["status"] == "open" for thread in held["threads"] if thread["id"] != "extra")
+
+        plates = folder / "box" / "plates"
+        plates.mkdir(parents=True)
+        older = plates / "older.img"
+        newer = plates / "newer.img"
+        again = plates / "again.img"
+        older.write_bytes(b"\xff\xd8older")
+        newer.write_bytes(b"RIFF____WEBP")
+        again.write_bytes(b"\x89PNGagain")
+        outside = folder / "secret.img"
+        outside.write_bytes(b"nope")
+        spine.save_tale(
+            {
+                "id": "box",
+                "title": "Box",
+                "turns": [
+                    {"kind": "narrator", "text": "First.", "plate_file": "plates/older.img"},
+                    {"kind": "narrator", "text": "Same.", "plate_file": "plates/older.img"},
+                    {"kind": "narrator", "text": "Second.", "plate_file": "plates/newer.img"},
+                    {"kind": "narrator", "text": "Third.", "plate_file": "plates/again.img"},
+                    {"kind": "narrator", "text": "Out.", "plate_file": "../secret.img"},
+                    {"kind": "narrator", "text": "Bundled.", "plate": "mill-dusk"},
+                ],
+            },
+            folder,
+        )
+        found = spine.recent_plate_paths("box", folder)
+        assert [path.name for path in found] == ["again.img", "mill-dusk.jpg"], [path.name for path in found]
+        assert spine.recent_plate_paths("../box", folder) == []
+        assert spine.recent_plate_paths("no-such", folder) == []
+
+    import app
+
+    brief = app.reference_input(
+        "A lantern on the mill table, the wheel stopped outside.",
+        "Quiet, second person.\nOutside the mill, by the stopped wheel",
+        True,
+        [("sheet", b"\xff\xd8one"), ("room", b"RIFF____WEBP")],
+    )
+    text = "\n".join(part["text"] for part in brief[0]["content"] if part["type"] == "input_text")
+    images = [part for part in brief[0]["content"] if part["type"] == "input_image"]
+    assert len(images) == 2
+    assert images[0]["image_url"].startswith("data:image/jpeg;base64,")
+    assert images[1]["image_url"].startswith("data:image/webp;base64,")
+    assert "reference sheet" in text
+    assert "the room" in text
+    assert "16-bit" in text
+    assert "same place" in text
+    assert "A lantern on the mill table" in text
+    assert "Outside the mill" in text
+    assert "Do not copy" in text
+    assert "face" in app.bible_prompt("a scar through the left brow", "a mill at dusk").lower()
+    assert "same person" in app.portrait_prompt("a scar", "the mill", "hurt", True).lower()
+    moved = app.scene_context("The road past the mill.", "A period tale.", False, True)
+    assert "may have left the place" in moved
+    assert "The road past the mill." in moved
 
     print("spine ok")
     print(json.dumps({"opening_ask": flow["opening_ask"], "tales_on_disk": [item["id"] for item in spine.list_tales()]}, indent=2))

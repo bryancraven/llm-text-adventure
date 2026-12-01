@@ -31,6 +31,7 @@ final class SessionStore {
     private let engine = EngineClient()
     private var pending: Task<Void, Never>?
     private var plateTask: Task<Void, Never>?
+    var undoSnapshot: AdventureSession?
     private var recall: [String] = []
     private var recallCursor: Int?
     private var recallStash = ""
@@ -66,12 +67,9 @@ final class SessionStore {
 
     /// How many actions remain before the next plate. Zero means the next one.
     var actionsUntilPlate: Int {
-        if !session.turns.contains(where: \.hasPlate) {
-            return 0
-        }
-        let played = session.turns.filter { $0.kind == .player }.count
-        let into = played % 5
-        return into == 0 ? 5 : 5 - into
+        guard session.hasAnyPlate else { return 0 }
+        let gap = min(5, max(1, session.plateGap ?? 5))
+        return max(0, gap - session.actionsSincePlate)
     }
 
     var platePace: String {
@@ -112,11 +110,11 @@ final class SessionStore {
     }
 
     func showLibrary() {
+        guard statusNote != "painting" else { return }
         if screen == .playing {
             persist()
         }
         pending?.cancel()
-        plateTask?.cancel()
         isListening = false
         draft = ""
         libraryError = nil
@@ -128,7 +126,7 @@ final class SessionStore {
     }
 
     func openTale(_ id: String) {
-        guard !isListening else { return }
+        guard !isBusy else { return }
         guard let loaded = TaleLibrary.load(id: id) else {
             libraryError = "That tale could not be read."
             return
@@ -145,21 +143,73 @@ final class SessionStore {
         let world = [loaded.voice, loaded.place.name, loaded.place.note]
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
-        let missingPlate = loaded.current?.hasPlate != true
+        let missingPlate = loaded.latestPlate == nil
+        let missingPortrait = loaded.portraitData == nil
+        undoSnapshot = TaleLibrary.loadUndo(id: loaded.id)
         Task {
             _ = await prepareEngine()
-            guard session.id == loaded.id, missingPlate else { return }
-            followPlate(
-                PlatePending(
-                    imagePrompt: prompt,
-                    imageEdit: "",
-                    previousId: nil,
-                    samePlace: false,
-                    world: world
-                ),
-                on: turnID
+            guard session.id == loaded.id else { return }
+            followArt(
+                plate: missingPlate
+                    ? PlatePending(
+                        imagePrompt: prompt,
+                        imageEdit: "",
+                        previousId: nil,
+                        samePlace: false,
+                        world: world,
+                        taleId: loaded.id,
+                        visualLock: loaded.visualLock,
+                        placeName: loaded.place.name,
+                        platePlace: loaded.platePlace
+                    )
+                    : nil,
+                on: turnID,
+                portrait: missingPortrait ? portraitRequest(for: loaded) : nil
             )
         }
+    }
+
+    func undoTurn() {
+        guard let previous = undoSnapshot, screen == .playing, !isBusy else { return }
+        session = previous
+        session.plateAnchorID = nil
+        undoSnapshot = nil
+        TaleLibrary.clearUndo(id: session.id)
+        statusNote = nil
+        persist()
+        focusTick += 1
+    }
+
+    func strikeFact(_ fact: String) {
+        session.facts.removeAll { $0 == fact }
+        persist()
+    }
+
+    func renamePerson(id: String, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let index = session.cast.firstIndex(where: { $0.id == id }) else { return }
+        session.cast[index].name = trimmed
+        persist()
+    }
+
+    func setVisualLock(_ text: String) {
+        session.visualLock = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        persist()
+    }
+
+    private func portraitRequest(for session: AdventureSession) -> PortraitPending {
+        let names = session.inventory.map(\.name).filter { !$0.isEmpty }.joined(separator: ", ")
+        let condition = "\(session.labels.condition) \(session.vitals.health)/\(session.vitals.healthMax). \(session.labels.reserve) \(session.vitals.stamina)/\(session.vitals.staminaMax). At \(session.place.name). Carrying \(names.isEmpty ? "nothing" : names)."
+        let world = [session.voice, session.place.name, session.place.note]
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+        return PortraitPending(
+            taleId: session.id,
+            visualLock: session.visualLock,
+            world: world,
+            condition: condition,
+            mark: session.portraitMark
+        )
     }
 
     private func persist() {
@@ -170,7 +220,7 @@ final class SessionStore {
 
     private func beginTale() {
         let premise = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !premise.isEmpty, !isListening else { return }
+        guard !premise.isEmpty, !isBusy else { return }
         libraryError = nil
         pending?.cancel()
         pending = Task {
@@ -192,7 +242,8 @@ final class SessionStore {
                 linkLabel = "muse-spark-1.3-contributor"
                 isListening = false
                 focusTick += 1
-                followPlate(created.plate, on: created.session.turns.last?.id)
+                undoSnapshot = nil
+                followArt(plate: created.plate, on: created.session.turns.last?.id, portrait: created.portrait)
             } catch {
                 guard !Task.isCancelled else { return }
                 draft = premise
@@ -207,15 +258,15 @@ final class SessionStore {
 
     private func act() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isListening else { return }
+        guard !text.isEmpty, !isBusy, !session.ended else { return }
         draft = ""
         recall.append(text)
         recallCursor = nil
         recallStash = ""
+        let snapshot = session
         session.turns.append(Turn(kind: .player, text: text))
         isListening = true
         statusNote = nil
-        plateTask?.cancel()
         let basis = session
         let taleID = session.id
         pending?.cancel()
@@ -225,13 +276,16 @@ final class SessionStore {
             do {
                 let next: AdventureSession
                 let plate: PlatePending?
+                let portrait: PortraitPending?
                 if online {
                     let result = try await engine.perform(action: text, session: basis)
                     next = result.session
                     plate = result.plate
+                    portrait = result.portrait
                 } else if taleID == "the-mill" {
                     next = await sample.respond(to: text, session: basis)
                     plate = nil
+                    portrait = nil
                 } else {
                     guard !Task.isCancelled else { return }
                     session = basis
@@ -242,53 +296,107 @@ final class SessionStore {
                 }
                 guard !Task.isCancelled else { return }
                 let hurt = vitalNote(from: basis.vitals, to: next.vitals, labels: next.labels)
-                session = next
-                statusNote = plate == nil ? hurt : nil
+                var merged = next
+                let struck = Set(basis.facts).subtracting(session.facts)
+                merged.facts.removeAll { struck.contains($0) }
+                for person in session.cast {
+                    guard let before = basis.cast.first(where: { $0.id == person.id }),
+                          person.name != before.name,
+                          let index = merged.cast.firstIndex(where: { $0.id == person.id })
+                    else { continue }
+                    merged.cast[index].name = person.name
+                }
+                if session.visualLock != basis.visualLock {
+                    merged.visualLock = session.visualLock
+                }
+                undoSnapshot = snapshot
+                TaleLibrary.saveUndo(snapshot)
+                session = merged
+                statusNote = plate == nil && portrait == nil ? hurt : nil
                 persist()
                 catalog = TaleLibrary.summaries()
                 isListening = false
-                followPlate(plate, on: next.turns.last?.id)
+                followArt(plate: plate, on: next.turns.last?.id, portrait: portrait)
             } catch {
-                guard !Task.isCancelled else { return }
+                session = snapshot
+                if draft.isEmpty {
+                    draft = text
+                }
+                isListening = false
+                if Task.isCancelled {
+                    persist()
+                    return
+                }
                 EngineClient.noteOffline()
-                session = basis
                 statusNote = (error as? LocalizedError)?.errorDescription ?? "The engine did not answer."
                 linkLabel = linkText(online: false)
                 persist()
-                isListening = false
             }
         }
     }
 
-    private func followPlate(_ plate: PlatePending?, on turnID: UUID?) {
-        guard let plate, let turnID else { return }
+    private func followArt(plate: PlatePending?, on turnID: UUID?, portrait: PortraitPending?) {
+        guard plate != nil || portrait != nil else { return }
+        let taleID = session.id
         statusNote = "painting"
-        plateTask?.cancel()
+        if plate != nil, let turnID {
+            session.plateAnchorID = turnID
+        }
         plateTask = Task {
-            do {
-                let painted = try await EngineClient.paint(plate)
-                guard !Task.isCancelled else { return }
-                guard let index = session.turns.firstIndex(where: { $0.id == turnID }) else { return }
-                session.turns[index].plateData = painted.data
-                session.turns[index].plate = nil
-                session.turns[index].plateFile = nil
-                if let responseID = painted.responseID {
-                    session.imageResponseId = responseID
+            var sceneFailed = false
+            var portraitFailed = false
+            if let plate, let turnID {
+                do {
+                    let painted = try await EngineClient.paint(plate)
+                    guard !Task.isCancelled, session.id == taleID else { return }
+                    if let index = session.turns.firstIndex(where: { $0.id == turnID }) {
+                        session.turns[index].plateData = painted.data
+                        session.turns[index].plate = nil
+                        session.turns[index].plateFile = "plates/\(turnID.uuidString).img"
+                        session.platePlace = session.place.name
+                        if let responseID = painted.responseID {
+                            session.imageResponseId = responseID
+                        }
+                        if session.plateAnchorID == turnID {
+                            session.plateAnchorID = nil
+                        }
+                        persist()
+                    }
+                } catch {
+                    guard !Task.isCancelled, session.id == taleID else { return }
+                    if session.plateAnchorID == turnID {
+                        session.plateAnchorID = nil
+                    }
+                    sceneFailed = true
                 }
-                persist()
-                if statusNote == "painting" {
-                    statusNote = nil
+            }
+            if let portrait {
+                do {
+                    let painted = try await EngineClient.portray(portrait)
+                    guard !Task.isCancelled, session.id == portrait.taleId else { return }
+                    session.portraitData = painted.data
+                    session.portraitFile = "plates/portrait.img"
+                    session.portraitMark = portrait.mark.isEmpty ? painted.mark : portrait.mark
+                    persist()
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    portraitFailed = true
                 }
-            } catch {
-                guard !Task.isCancelled else { return }
-                if statusNote == "painting" {
+            }
+            if statusNote == "painting" {
+                if sceneFailed {
                     statusNote = "The picture did not come back."
+                } else if portraitFailed {
+                    statusNote = "The portrait did not come back."
+                } else {
+                    statusNote = nil
                 }
             }
         }
     }
 
     func draftLookAround() {
+        guard !session.ended else { return }
         draft = "look around"
         recallCursor = nil
         focusTick += 1
@@ -308,12 +416,14 @@ final class SessionStore {
     }
 
     func draftLook(_ thread: StoryThread) {
+        guard !session.ended else { return }
         draft = "look into \(thread.name.lowercased())"
         recallCursor = nil
         focusTick += 1
     }
 
     func draftExamine(_ item: Item) {
+        guard !session.ended else { return }
         draft = "examine \(item.name.lowercased())"
         recallCursor = nil
         focusTick += 1

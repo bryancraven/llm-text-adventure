@@ -7,6 +7,10 @@ struct RailView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            PortraitPane(data: store.session.portraitData)
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+
             VStack(alignment: .leading, spacing: 4) {
                 Button {
                     store.draftLookAround()
@@ -19,9 +23,21 @@ struct RailView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Draft look around")
+                .accessibilityHint("Drafts look around")
                 Text(store.session.place.note)
                     .font(Theme.chrome(12))
                     .foregroundStyle(Theme.mist)
+                if let card = store.session.places.first(where: {
+                    $0.name.compare(store.session.place.name, options: .caseInsensitive) == .orderedSame
+                }) {
+                    let line = [card.light, card.materials, card.fixed].filter { !$0.isEmpty }.joined(separator: " · ")
+                    if !line.isEmpty {
+                        Text(line)
+                            .font(Theme.chrome(12))
+                            .foregroundStyle(Theme.mist)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 if !store.session.pressure.isEmpty {
                     Text(store.session.pressure)
                         .font(Theme.prose(14))
@@ -33,8 +49,6 @@ struct RailView: View {
             .padding(.horizontal, 20)
             .padding(.top, 22)
             .padding(.bottom, 18)
-            .accessibilityElement(children: .combine)
-
             rule
 
             VStack(alignment: .leading, spacing: 12) {
@@ -56,65 +70,78 @@ struct RailView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 18)
 
-            Text(store.platePace)
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.mist)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 14)
+            HStack {
+                Text(store.platePace)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.mist)
+                Spacer()
+                if store.undoSnapshot != nil {
+                    Button("step back") {
+                        store.undoTurn()
+                    }
+                    .buttonStyle(.plain)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.wick)
+                    .help("Undo the last exchange, including the record")
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 14)
 
             rule
 
-            let liveThreads = store.session.threads.filter(\.isLive)
-            if !liveThreads.isEmpty {
-                Text(store.session.labels.threads)
-                    .font(Theme.chrome(13))
-                    .foregroundStyle(Theme.mist)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 16)
-                    .padding(.bottom, 6)
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(liveThreads) { thread in
-                        Button {
-                            store.draftLook(thread)
-                        } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(thread.name)
-                                    .font(Theme.mono(13))
-                                    .foregroundStyle(Theme.command)
-                                Spacer(minLength: 8)
-                                Text(thread.status)
-                                    .font(Theme.mono(11))
-                                    .foregroundStyle(thread.status == "pressed" ? Theme.wick : Theme.mist)
-                            }
-                            if !thread.stake.isEmpty {
-                                Text(thread.stake)
-                                    .font(Theme.chrome(12))
-                                    .foregroundStyle(Theme.mist)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Drafts a look into this question")
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 8)
-                rule
-            }
-
-            Text(store.session.labels.pack)
-                .font(Theme.chrome(13))
-                .foregroundStyle(Theme.mist)
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
-                .padding(.bottom, 6)
-
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
+                    let liveThreads = store.session.threads.filter(\.isLive)
+                    let closedThread = store.session.threads.last { $0.status == "done" }
+                    if !liveThreads.isEmpty {
+                        Text(store.session.labels.threads)
+                            .font(Theme.chrome(13))
+                            .foregroundStyle(Theme.mist)
+                            .padding(.horizontal, 8)
+                            .padding(.top, 12)
+                            .padding(.bottom, 6)
+                        ForEach(liveThreads) { thread in
+                            Button {
+                                store.draftLook(thread)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(alignment: .firstTextBaseline) {
+                                        Text(thread.name)
+                                            .font(Theme.mono(13))
+                                            .foregroundStyle(Theme.command)
+                                        Spacer(minLength: 8)
+                                        Text(thread.status)
+                                            .font(Theme.mono(11))
+                                            .foregroundStyle(thread.status == "pressed" ? Theme.wick : Theme.mist)
+                                    }
+                                    if !thread.stake.isEmpty {
+                                        Text(thread.stake)
+                                            .font(Theme.chrome(12))
+                                            .foregroundStyle(Theme.mist)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Drafts a look into this question")
+                        }
+                    }
+                    if let closedThread {
+                        Text("closed  \(closedThread.name)")
+                            .font(Theme.mono(11))
+                            .foregroundStyle(Theme.mist)
+                            .padding(.horizontal, 8)
+                            .padding(.top, 6)
+                    }
+                    Text(store.session.labels.pack)
+                        .font(Theme.chrome(13))
+                        .foregroundStyle(Theme.mist)
+                        .padding(.horizontal, 8)
+                        .padding(.top, 14)
+                        .padding(.bottom, 6)
                     if store.session.inventory.isEmpty {
                         Text(store.session.labels.emptyPack)
                             .font(Theme.chrome(13))
@@ -131,6 +158,8 @@ struct RailView: View {
                             }
                         }
                     }
+                    LedgerSection()
+                        .padding(.top, 8)
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 18)
@@ -149,6 +178,145 @@ struct RailView: View {
             .fill(Theme.line)
             .frame(height: 1)
             .padding(.horizontal, 20)
+    }
+}
+
+private struct PortraitPane: View {
+    var data: Data?
+
+    var body: some View {
+        PixelFrame {
+            Group {
+                if let data, let image = Pixelate.image(from: data, across: 64) {
+                    Image(nsImage: image)
+                        .interpolation(.none)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxWidth: .infinity, maxHeight: 168)
+                        .accessibilityLabel("You")
+                } else {
+                    Text("you")
+                        .font(Theme.mono(12))
+                        .foregroundStyle(Theme.mist)
+                        .frame(maxWidth: .infinity, minHeight: 96)
+                }
+            }
+            .background(Theme.well)
+        }
+    }
+}
+
+private struct LedgerSection: View {
+    @Environment(SessionStore.self) private var store
+    @State private var editingLock = false
+    @State private var lockDraft = ""
+    @State private var editingPersonID: String?
+    @State private var nameDraft = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Record")
+                .font(Theme.chrome(13))
+                .foregroundStyle(Theme.mist)
+                .padding(.horizontal, 8)
+                .padding(.top, 8)
+            lockRow
+            ForEach(store.session.facts, id: \.self) { fact in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(fact)
+                        .font(Theme.chrome(12))
+                        .foregroundStyle(Theme.paper.opacity(0.86))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button("×") { store.strikeFact(fact) }
+                        .buttonStyle(.plain)
+                        .font(Theme.mono(13))
+                        .foregroundStyle(Theme.mist)
+                        .accessibilityLabel("Strike \(fact)")
+                        .help("Strike this fact")
+                }
+                .padding(.horizontal, 8)
+            }
+            ForEach(store.session.cast) { person in
+                personRow(person)
+            }
+            if store.session.ended, !store.session.ending.isEmpty {
+                Text(store.session.ending)
+                    .font(Theme.prose(13))
+                    .foregroundStyle(Theme.wick)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 4)
+            }
+        }
+    }
+
+    private var lockRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button(editingLock ? "done" : "look") {
+                if editingLock {
+                    store.setVisualLock(lockDraft)
+                    editingLock = false
+                } else {
+                    lockDraft = store.session.visualLock
+                    editingLock = true
+                }
+            }
+            .buttonStyle(.plain)
+            .font(Theme.mono(11))
+            .foregroundStyle(Theme.wick)
+            .padding(.horizontal, 8)
+            .help("The written look of the protagonist")
+            if editingLock {
+                TextField("face, clothes, build", text: $lockDraft, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.paper)
+                    .padding(.horizontal, 8)
+                    .onSubmit {
+                        store.setVisualLock(lockDraft)
+                        editingLock = false
+                    }
+            } else if !store.session.visualLock.isEmpty {
+                Text(store.session.visualLock)
+                    .font(Theme.chrome(12))
+                    .foregroundStyle(Theme.mist)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 8)
+            }
+        }
+    }
+
+    private func personRow(_ person: Person) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if editingPersonID == person.id {
+                TextField("Name", text: $nameDraft)
+                    .textFieldStyle(.plain)
+                    .font(Theme.mono(13))
+                    .foregroundStyle(Theme.command)
+                    .padding(.horizontal, 8)
+                    .onSubmit {
+                        store.renamePerson(id: person.id, to: nameDraft)
+                        editingPersonID = nil
+                    }
+            } else {
+                Button(person.name) {
+                    nameDraft = person.name
+                    editingPersonID = person.id
+                }
+                .buttonStyle(.plain)
+                .font(Theme.mono(13))
+                .foregroundStyle(Theme.command)
+                .padding(.horizontal, 8)
+                .help("Fix this name")
+            }
+            if !person.look.isEmpty {
+                Text(person.look)
+                    .font(Theme.chrome(12))
+                    .foregroundStyle(Theme.mist)
+                    .padding(.horizontal, 8)
+            }
+        }
     }
 }
 

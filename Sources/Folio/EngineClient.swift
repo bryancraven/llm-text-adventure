@@ -65,7 +65,7 @@ struct EngineClient: Narrator {
 
     func perform(action: String, session: AdventureSession) async throws -> EngineResult {
         let reply = try await Self.act(action, session: session)
-        return EngineResult(session: Self.apply(reply, to: session), plate: reply.platePending)
+        return EngineResult(session: Self.apply(reply, to: session), plate: reply.platePending, portrait: reply.portraitPending)
     }
 
     static func paint(_ pending: PlatePending) async throws -> PaintedPlate {
@@ -118,13 +118,9 @@ struct EngineClient: Narrator {
 
     private static func apply(_ reply: EngineReply, to session: AdventureSession) -> AdventureSession {
         var session = session
-        let previous = session.current
-        let samePlace = reply.place.name == session.place.name
         session.place = reply.place
         session.vitals = reply.vitals.clamped()
-        if !reply.inventory.isEmpty {
-            session.inventory = reply.inventory
-        }
+        session.inventory = reply.inventory
         if let imageResponseId = reply.imageResponseId {
             session.imageResponseId = imageResponseId
         }
@@ -137,16 +133,27 @@ struct EngineClient: Narrator {
         if let cast = reply.cast {
             session.cast = cast
         }
+        if let places = reply.places {
+            session.places = places
+        }
+        if let visualLock = reply.visualLock, !visualLock.isEmpty {
+            session.visualLock = visualLock
+        }
+        if let plateGap = reply.plateGap {
+            session.plateGap = plateGap
+        }
+        if let ending = reply.ending {
+            session.ending = ending
+        }
+        if let ended = reply.ended {
+            session.ended = ended
+        }
         if let pressure = reply.pressure, !pressure.isEmpty {
             session.pressure = pressure
         }
         var turn = Turn(kind: .narrator, text: reply.narration)
         if let encoded = reply.plateBase64, let plate = Data(base64Encoded: encoded), !plate.isEmpty {
             turn.plateData = plate
-        } else if samePlace {
-            turn.plate = previous?.plate
-            turn.plateFile = previous?.plateFile
-            turn.plateData = previous?.plateData
         }
         session.turns.append(turn)
         return session
@@ -154,12 +161,7 @@ struct EngineClient: Narrator {
 
     private static func note(_ message: String, on session: AdventureSession) -> AdventureSession {
         var session = session
-        let previous = session.current
-        var turn = Turn(kind: .narrator, text: message)
-        turn.plate = previous?.plate
-        turn.plateFile = previous?.plateFile
-        turn.plateData = previous?.plateData
-        session.turns.append(turn)
+        session.turns.append(Turn(kind: .narrator, text: message))
         return session
     }
 
@@ -183,15 +185,57 @@ struct EngineClient: Narrator {
             throw EngineFailure(message ?? "The engine did not answer.")
         }
         let tale = try JSONDecoder().decode(TaleFile.self, from: data)
-        let pending = try? JSONDecoder().decode(PlateEnvelope.self, from: data).platePending
+        let envelope = try? JSONDecoder().decode(PlateEnvelope.self, from: data)
         let loaded = TaleLibrary.session(from: tale, folder: TaleLibrary.directory().appendingPathComponent(tale.id, isDirectory: true))
-        return EngineResult(session: loaded, plate: pending)
+        return EngineResult(session: loaded, plate: envelope?.platePending, portrait: envelope?.portraitPending)
+    }
+
+    static func portray(_ pending: PortraitPending) async throws -> PortraitImage {
+        var request = URLRequest(url: root.appendingPathComponent("portrait"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(pending)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await actSession.data(for: request)
+        } catch {
+            throw EngineFailure("The portrait did not come back.")
+        }
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            throw EngineFailure("The portrait did not come back.")
+        }
+        let painted = try JSONDecoder().decode(PaintedPlateBody.self, from: data)
+        guard let bytes = Data(base64Encoded: painted.plateBase64), !bytes.isEmpty else {
+            throw EngineFailure("The portrait did not come back.")
+        }
+        return PortraitImage(data: bytes, mark: painted.mark ?? pending.mark)
     }
 }
 
 struct EngineResult: Sendable {
     var session: AdventureSession
     var plate: PlatePending?
+    var portrait: PortraitPending?
+}
+
+struct PortraitImage: Sendable {
+    var data: Data
+    var mark: String
+}
+
+struct PortraitPending: Codable, Sendable {
+    var taleId: String
+    var visualLock: String
+    var world: String
+    var condition: String
+    var mark: String
+
+    enum CodingKeys: String, CodingKey {
+        case taleId = "tale_id"
+        case visualLock = "visual_lock"
+        case world, condition, mark
+    }
 }
 
 struct PaintedPlate: Sendable {
@@ -205,6 +249,10 @@ struct PlatePending: Codable, Sendable {
     var previousId: String?
     var samePlace: Bool
     var world: String
+    var taleId: String?
+    var visualLock: String?
+    var placeName: String?
+    var platePlace: String?
 
     enum CodingKeys: String, CodingKey {
         case imagePrompt = "image_prompt"
@@ -212,22 +260,30 @@ struct PlatePending: Codable, Sendable {
         case previousId = "previous_id"
         case samePlace = "same_place"
         case world
+        case taleId = "tale_id"
+        case visualLock = "visual_lock"
+        case placeName = "place_name"
+        case platePlace = "plate_place"
     }
 }
 
 private struct PlateEnvelope: Decodable {
     var platePending: PlatePending?
+    var portraitPending: PortraitPending?
     enum CodingKeys: String, CodingKey {
         case platePending = "plate_pending"
+        case portraitPending = "portrait_pending"
     }
 }
 
 private struct PaintedPlateBody: Decodable {
     var plateBase64: String
     var imageResponseId: String?
+    var mark: String?
     enum CodingKeys: String, CodingKey {
         case plateBase64 = "plate_base64"
         case imageResponseId = "image_response_id"
+        case mark
     }
 }
 
@@ -249,16 +305,25 @@ private struct EngineReply: Decodable {
     var threads: [StoryThread]?
     var facts: [String]?
     var cast: [Person]?
+    var places: [PlaceCard]?
+    var visualLock: String?
     var pressure: String?
+    var ending: String?
+    var ended: Bool?
+    var plateGap: Int?
     var plateBase64: String?
     var imageResponseId: String?
     var platePending: PlatePending?
+    var portraitPending: PortraitPending?
 
     enum CodingKeys: String, CodingKey {
-        case narration, place, vitals, inventory, threads, facts, cast, pressure
+        case narration, place, vitals, inventory, threads, facts, cast, places, pressure, ending, ended
+        case visualLock = "visual_lock"
+        case plateGap = "plate_gap"
         case plateBase64 = "plate_base64"
         case imageResponseId = "image_response_id"
         case platePending = "plate_pending"
+        case portraitPending = "portrait_pending"
     }
 }
 
@@ -277,7 +342,16 @@ private struct ActBody: Encodable {
     var threads: [StoryThread]
     var facts: [String]
     var cast: [Person]
+    var places: [PlaceCard]
+    var visualLock: String
     var pressure: String
+    var ending: String
+    var ended: Bool
+    var plateGap: Int?
+    var hasPlate: Bool
+    var actionsSincePlate: Int
+    var portraitMark: String
+    var platePlace: String
 
     init(action: String, session: AdventureSession) {
         self.action = action
@@ -292,13 +366,28 @@ private struct ActBody: Encodable {
         threads = session.threads
         facts = session.facts
         cast = session.cast
+        places = session.places
+        visualLock = session.visualLock
         pressure = session.pressure
+        ending = session.ending
+        ended = session.ended
+        plateGap = session.plateGap
+        hasPlate = session.hasAnyPlate
+        actionsSincePlate = session.actionsSincePlate
+        portraitMark = session.portraitMark
+        platePlace = session.platePlace
         turns = session.turns.suffix(32).map { WireTurn(kind: $0.kind == .player ? "player" : "narrator", text: $0.text) }
         imageResponseId = session.imageResponseId
     }
 
     enum CodingKeys: String, CodingKey {
-        case action, id, title, premise, voice, labels, place, vitals, inventory, threads, facts, cast, pressure, turns
+        case action, id, title, premise, voice, labels, place, vitals, inventory, threads, facts, cast, places, pressure, turns, ending, ended
+        case visualLock = "visual_lock"
+        case plateGap = "plate_gap"
+        case hasPlate = "has_plate"
+        case actionsSincePlate = "actions_since_plate"
+        case portraitMark = "portrait_mark"
+        case platePlace = "plate_place"
         case imageResponseId = "image_response_id"
     }
 }

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import re
 from pathlib import Path
 
@@ -25,7 +26,9 @@ DEFAULT_FLOW = {
     "cast_hint": "Do not rename people who already exist.",
     "pressure_hint": "One sentence of what is tightening.",
     "prose_hint": "Narration is short, second person, and already in the scene.",
-    "refusal_hint": "If the facts forbid the action, refuse it in the narration.",
+    "refusal_hint": "If the facts forbid the action, refuse it in the narration. A refusal still changes one thing.",
+    "card_hint": "Update a place card or a person card only when this turn changed it.",
+    "ending_hint": "Set ending only when the trouble is finished.",
     "pace_hint": "Press one live thread. Do not resolve two in one turn.",
     "names_hint": "Do not invent a new named person unless the action demands it.",
     "opening_hint": "Begin inside the trouble. Carry two to four things. Open one to three threads.",
@@ -33,7 +36,7 @@ DEFAULT_FLOW = {
     "max_open_threads": 4,
     "max_facts": 12,
     "max_cast": 8,
-    "style": "Wide illustrated-novel plate, no readable text, no letters, no captions.",
+    "style": "Wide 16-bit pixel-art plate, limited palette, no readable text, no letters, no captions.",
 }
 
 DEFAULT_LABELS = {
@@ -120,6 +123,63 @@ def load_tale(tale_id: str, folder: Path | None = None) -> dict | None:
     return tale if isinstance(tale, dict) else None
 
 
+_TALE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$")
+_PLATE_BYTES = 8_000_000
+_BUNDLED_PLATES = {"mill-dusk": ROOT / "Sources" / "Folio" / "Resources" / "mill-dusk.jpg"}
+
+
+def recent_plate_paths(tale_id: str, folder: Path | None = None, limit: int = 2) -> list[Path]:
+    """The last distinct plates on disk, older first. Used as style references."""
+    if not isinstance(tale_id, str) or not _TALE_ID.fullmatch(tale_id) or limit <= 0:
+        return []
+    root = (folder or sessions_dir()).resolve()
+    tale_dir = (root / tale_id).resolve()
+    if root != tale_dir and root not in tale_dir.parents:
+        return []
+    tale = load_tale(tale_id, root)
+    if not tale:
+        return []
+    ordered: list[Path] = []
+    for turn in tale.get("turns") or []:
+        if not isinstance(turn, dict):
+            continue
+        path = _plate_path(tale_dir, turn)
+        if path is None or path.name in {"bible.img", "portrait.img"}:
+            continue
+        if path in ordered:
+            ordered.remove(path)
+        ordered.append(path)
+    return ordered[-limit:]
+
+
+def canon_plate(tale_id: str, filename: str) -> Path | None:
+    """bible.img and portrait.img live beside the scene plates and are not scenes."""
+    if filename not in {"bible.img", "portrait.img"}:
+        return None
+    if not isinstance(tale_id, str) or not _TALE_ID.fullmatch(tale_id):
+        return None
+    return sessions_dir() / tale_id / "plates" / filename
+
+
+def _plate_path(tale_dir: Path, turn: dict) -> Path | None:
+    rel = turn.get("plate_file")
+    if isinstance(rel, str) and rel:
+        relative = Path(rel)
+        if not relative.is_absolute() and ".." not in relative.parts:
+            candidate = (tale_dir / relative).resolve()
+            root = tale_dir.resolve()
+            try:
+                inside = candidate == root or root in candidate.parents
+                if inside and candidate.is_file() and candidate.stat().st_size <= _PLATE_BYTES:
+                    return candidate
+            except OSError:
+                return None
+    bundled = _BUNDLED_PLATES.get(str(turn.get("plate") or ""))
+    if bundled is not None and bundled.is_file():
+        return bundled.resolve()
+    return None
+
+
 def save_tale(tale: dict, folder: Path | None = None) -> Path:
     root = folder or sessions_dir()
     tale_id = str(tale.get("id") or unique_id(str(tale.get("title") or "tale")))
@@ -137,8 +197,12 @@ def _labels(raw) -> dict:
     if isinstance(raw, dict):
         for key in labels:
             value = raw.get(key)
-            if isinstance(value, str) and value.strip():
-                labels[key] = value.strip()
+            if not isinstance(value, str) or not value.strip():
+                continue
+            word = value.strip()
+            if word.lower() in {key, key.replace("_", " ")}:
+                continue
+            labels[key] = word
     return labels
 
 
@@ -176,8 +240,63 @@ def _people(raw) -> list[dict]:
         ident = slug(str(item.get("id") or name))
         if not ident or not name:
             continue
-        people.append({"id": ident, "name": name, "note": str(item.get("note") or "").strip()})
+        people.append(
+            {
+                "id": ident,
+                "name": name,
+                "note": str(item.get("note") or "").strip(),
+                "look": str(item.get("look") or "").strip(),
+                "want": str(item.get("want") or "").strip(),
+                "last": str(item.get("last") or "").strip(),
+            }
+        )
     return people
+
+
+def _places(raw) -> list[dict]:
+    places = []
+    if not isinstance(raw, list):
+        return places
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        ident = slug(str(item.get("id") or name))
+        if not ident or not name:
+            continue
+        places.append(
+            {
+                "id": ident,
+                "name": name,
+                "light": str(item.get("light") or "").strip(),
+                "materials": str(item.get("materials") or "").strip(),
+                "fixed": str(item.get("fixed") or "").strip(),
+            }
+        )
+    return places
+
+
+def apply_place_card(existing: list, place_name: str, light: str, materials: str, fixed: str) -> list[dict]:
+    """Empty fields leave the card. A new place keeps the cards of the places left behind."""
+    cards = _places(existing)
+    name = str(place_name or "").strip()
+    if not name:
+        return cards
+    ident = slug(name)
+    by_id = {card["id"]: dict(card) for card in cards}
+    order = [card["id"] for card in cards]
+    card = by_id.get(ident, {"id": ident, "name": name, "light": "", "materials": "", "fixed": ""})
+    card["name"] = name
+    if str(light or "").strip():
+        card["light"] = str(light).strip()
+    if str(materials or "").strip():
+        card["materials"] = str(materials).strip()
+    if str(fixed or "").strip():
+        card["fixed"] = str(fixed).strip()
+    if ident not in by_id:
+        order.append(ident)
+    by_id[ident] = card
+    return [by_id[ident] for ident in order]
 
 
 def normalize_inventory(raw, fallback: list) -> list:
@@ -219,6 +338,7 @@ def apply_threads(existing: list, updates, max_open: int) -> list[dict]:
     current = _threads(existing)
     by_id = {thread["id"]: dict(thread) for thread in current}
     order = [thread["id"] for thread in current]
+    previous = {thread["id"]: thread["status"] for thread in current}
     for update in updates or []:
         if not isinstance(update, dict):
             continue
@@ -226,8 +346,15 @@ def apply_threads(existing: list, updates, max_open: int) -> list[dict]:
         ident = slug(str(update.get("id") or name))
         if not ident:
             continue
+        if ident not in by_id and name:
+            for held_id, held in by_id.items():
+                if held["name"].lower() == name.lower() or held_id == slug(name):
+                    ident = held_id
+                    break
         thread = by_id.get(ident, {"id": ident, "name": name or ident, "status": "open", "stake": ""})
-        if name:
+        if name and ident not in by_id:
+            thread["name"] = name
+        elif name and thread["name"] == thread["id"]:
             thread["name"] = name
         if str(update.get("stake") or "").strip():
             thread["stake"] = str(update["stake"]).strip()
@@ -239,19 +366,33 @@ def apply_threads(existing: list, updates, max_open: int) -> list[dict]:
                 thread["status"] = "quiet"
             order.append(ident)
         by_id[ident] = thread
+    newly_done = [
+        ident for ident in order if by_id[ident]["status"] == "done" and previous.get(ident) != "done"
+    ]
+    for ident in newly_done[1:]:
+        by_id[ident]["status"] = previous.get(ident, "open")
+    pressed = [ident for ident in order if by_id[ident]["status"] == "pressed"]
+    if len(pressed) > 1:
+        keep = next((ident for ident in pressed if previous.get(ident) == "pressed"), pressed[0])
+        for ident in pressed:
+            if ident != keep:
+                by_id[ident]["status"] = "open"
     return [by_id[ident] for ident in order]
 
 
-def apply_facts(existing: list, new_facts, drop_facts, limit: int) -> list[str]:
+def apply_facts(existing: list, new_facts, drop_facts, limit: int, settled: list | None = None) -> tuple[list[str], list[str]]:
+    """The newest facts stay on the rail. The oldest move to settled, and are not deleted."""
     facts = _facts(existing)
+    kept = _facts(settled)
     dropped = {str(fact).strip() for fact in (drop_facts or [])}
     facts = [fact for fact in facts if fact not in dropped]
+    kept = [fact for fact in kept if fact not in dropped]
     for fact in _facts(new_facts):
-        if fact not in facts:
+        if fact not in facts and fact not in kept:
             facts.append(fact)
-    if len(facts) > limit:
-        facts = facts[-limit:]
-    return facts
+    while len(facts) > limit:
+        kept.append(facts.pop(0))
+    return facts, kept
 
 
 def apply_cast(existing: list, updates, limit: int) -> list[dict]:
@@ -265,13 +406,23 @@ def apply_cast(existing: list, updates, limit: int) -> list[dict]:
         ident = slug(str(update.get("id") or name))
         if not ident:
             continue
+        if ident not in by_id and name:
+            for held_id, held in by_id.items():
+                if held["name"].lower() == name.lower() or held_id == slug(name):
+                    ident = held_id
+                    break
         if ident not in by_id and len(by_id) >= limit:
             continue
-        person = by_id.get(ident, {"id": ident, "name": name or ident, "note": ""})
-        if name:
+        person = by_id.get(
+            ident,
+            {"id": ident, "name": name or ident, "note": "", "look": "", "want": "", "last": ""},
+        )
+        # A name already on the card stays. The player may have corrected it.
+        if ident not in by_id and name:
             person["name"] = name
-        if "note" in update and str(update.get("note") or "").strip():
-            person["note"] = str(update["note"]).strip()
+        for key in ("note", "look", "want", "last"):
+            if str(update.get(key) or "").strip():
+                person[key] = str(update[key]).strip()
         if ident not in by_id:
             order.append(ident)
         by_id[ident] = person
@@ -281,20 +432,24 @@ def apply_cast(existing: list, updates, limit: int) -> list[dict]:
 def render_instructions(flow: dict, opening: bool) -> str:
     shape = """Reply with one JSON object and no other text.
 {
-  "narration": "one or two short paragraphs",
-  "place_name": "where the player is",
-  "place_note": "a short qualifier",
-  "health": 0,
-  "health_max": 1,
-  "stamina": 0,
-  "stamina_max": 1,
+  "narration": "at most 80 words, already in the scene, and not a question",
+  "place_name": "the same place name until the player moves",
+  "place_note": "a short qualifier, or empty to leave it",
+  "health": "the number shown now, unless this turn changed it",
+  "health_max": "unchanged",
+  "stamina": "the number shown now, unless this turn changed it",
+  "stamina_max": "unchanged",
   "item_updates": [{"id": "stable-id", "name": "Name", "detail": "one line", "note": null}],
   "drop_items": [],
   "thread_updates": [{"id": "stable-id", "name": "Name", "status": "open", "stake": "why it matters"}],
   "new_facts": [],
   "drop_facts": [],
-  "cast_updates": [{"id": "stable-id", "name": "Name", "note": "one line"}],
+  "cast_updates": [{"id": "stable-id", "name": "Name", "note": "one line", "look": "", "want": "", "last": ""}],
+  "place_light": "",
+  "place_materials": "",
+  "place_fixed": "",
   "pressure": "one sentence, or empty to leave it",
+  "ending": "",
   "illustrate": false,
   "image_prompt": "",
   "image_edit": ""
@@ -307,17 +462,21 @@ def render_instructions(flow: dict, opening: bool) -> str:
   "labels": {"condition": "", "reserve": "", "pack": "", "threads": "", "prompt": "", "empty_pack": ""},
   "place_name": "",
   "place_note": "",
-  "health": 0,
-  "health_max": 1,
-  "stamina": 0,
-  "stamina_max": 1,
+  "health": 18,
+  "health_max": 24,
+  "stamina": 12,
+  "stamina_max": 20,
   "inventory": [{"id": "", "name": "", "detail": "", "note": null}],
   "threads": [{"id": "", "name": "", "status": "open", "stake": ""}],
   "facts": [],
-  "cast": [{"id": "", "name": "", "note": ""}],
+  "cast": [{"id": "", "name": "", "note": "", "look": "", "want": "", "last": ""}],
+  "place_light": "",
+  "place_materials": "",
+  "place_fixed": "",
+  "visual_lock": "face, build, clothes, and the home place, in visible words",
   "pressure": "",
   "narration": "the opening, already underway",
-  "image_prompt": "the opening scene for a painter, with no words in the picture"
+  "image_prompt": "the opening scene for a 16-bit painter, with no words in the picture"
 }"""
     lines = [
             "You are the narrator of a text adventure in a reading shell.",
@@ -330,25 +489,70 @@ def render_instructions(flow: dict, opening: bool) -> str:
             flow["pressure_hint"],
             flow.get("prose_hint") or "",
             flow.get("refusal_hint") or "",
+            flow.get("card_hint") or "",
+            flow.get("ending_hint") or "",
             flow.get("pace_hint") or "",
             flow.get("names_hint") or "",
             (flow.get("opening_hint") or "") if opening else "",
             flow.get("image_hint") or "",
-            "Change the vitals only when the action spends or restores them, and keep them inside their maximums."
-            + ("" if opening else " Do not change the maximums."),
-            "Carried things stay until you change them. item_updates adds or revises. drop_items removes by id. An item you do not mention is still carried.",
-            "Always fill image_prompt with the scene as it looks now. The shell draws the opening, and then every fifth action. illustrate is only a hint.",
+            "Copy the current vital numbers unless this turn spent or restored them. Do not say a vital changed unless its number changed. Keep them inside their maximums."
+            + ("" if opening else " Do not change the maximums. The words unchanged and the sample 0 and 1 are not a wound."),
+            "Carried things stay until you change them. Use the id already under CARRIED. If it is used up, put that id in drop_items. Do not add a second item with the same name. An item you do not mention is still carried.",
+            "Always fill image_prompt with the scene as it looks now. The shell draws the opening, then again after a short run of actions. illustrate is only a hint.",
             "image_edit is only the change when a plate of this same place already exists.",
             shape,
     ]
     return "\n".join(line for line in lines if line)
 
 
-def due_for_plate(session: dict, every: int = 5) -> bool:
-    """The opening plate is separate. After that, draw on every fifth player action.
+def stored_plate_gap(session: dict) -> int | None:
+    gap = session.get("plate_gap")
+    if isinstance(gap, bool):
+        return None
+    try:
+        number = int(gap)
+    except (TypeError, ValueError):
+        return None
+    if 1 <= number <= 5:
+        return number
+    return None
 
-    A tale that has never had a plate still draws on the next action.
+
+def roll_plate_gap() -> int:
+    """How many player lines until the next picture. Rolled again after each one."""
+    return random.randint(1, 5)
+
+
+def actions_since_plate(session: dict) -> int:
+    turns = session.get("turns") or []
+    last = -1
+    for index, turn in enumerate(turns):
+        if isinstance(turn, dict) and (turn.get("plate") or turn.get("plate_file")):
+            last = index
+    count = 0
+    for index, turn in enumerate(turns):
+        if index <= last or not isinstance(turn, dict):
+            continue
+        if turn.get("kind") == "player" and str(turn.get("text") or "").strip():
+            count += 1
+    return count
+
+
+def due_for_plate(session: dict, every: int = 5) -> bool:
+    """The opening plate is separate. After that, the gap is a number from 1 to 5.
+
+    The shell sends actions_since_plate, because the turns in the request do not
+    carry picture files. A tale that has never had a plate still draws on the next action.
     """
+    if "has_plate" in session and "actions_since_plate" in session:
+        if not session.get("has_plate"):
+            return True
+        gap = stored_plate_gap(session) or every
+        try:
+            since = int(session.get("actions_since_plate"))
+        except (TypeError, ValueError):
+            since = 0
+        return since >= max(1, gap)
     turns = session.get("turns") or []
     has_plate = bool(session.get("image_response_id")) or any(
         isinstance(turn, dict) and (turn.get("plate") or turn.get("plate_file"))
@@ -356,12 +560,17 @@ def due_for_plate(session: dict, every: int = 5) -> bool:
     )
     if not has_plate:
         return True
-    player_turns = sum(
-        1
-        for turn in turns
-        if isinstance(turn, dict) and turn.get("kind") == "player" and str(turn.get("text") or "").strip()
-    )
-    return player_turns > 0 and player_turns % every == 0
+    gap = stored_plate_gap(session) or every
+    return actions_since_plate(session) >= max(1, gap)
+
+
+def character_mark(session: dict) -> str:
+    """Changes when the portrait should. Health, place, pack, and the written look."""
+    place = (session.get("place") or {}).get("name") or ""
+    vitals = session.get("vitals") or {}
+    items = ",".join(item["id"] for item in normalize_inventory(session.get("inventory"), []))
+    lock = str(session.get("visual_lock") or "").strip()
+    return f"{place}|{vitals.get('health')}|{items}|{lock}"
 
 
 def tale_card(session: dict, flow: dict) -> str:
@@ -378,6 +587,16 @@ def tale_card(session: dict, flow: dict) -> str:
             f"threads: {labels['threads']}",
             f"prompt: {labels['prompt']}",
         ]
+        + (
+            [f"VISUAL LOCK\n{str(session.get('visual_lock') or '').strip()}"]
+            if str(session.get("visual_lock") or "").strip()
+            else []
+        )
+        + (
+            ["SETTLED\n" + "\n".join(f"- {fact}" for fact in _facts(session.get("settled")))]
+            if _facts(session.get("settled"))
+            else []
+        )
     )
 
 
@@ -416,12 +635,84 @@ def live_state(session: dict, action: str, flow: dict) -> str:
     lines.append("CAST")
     people = _people(session.get("cast"))
     if people:
-        lines.extend(f"- {person['id']}: {person['name']}. {person['note']}".rstrip() for person in people)
+        lines.extend(_person_line(person) for person in people)
     else:
         lines.append("None yet.")
+    if len(facts) >= int(flow["max_facts"]):
+        lines.append("The live fact list is full. A new fact moves the oldest into settled.")
+    lines.extend(scene_cards(session, action))
     lines.append(f"PRESSURE\n{session.get('pressure') or 'None.'}")
+    if str(session.get("ending") or "").strip():
+        lines.append(f"ENDING\n{session['ending']}")
     lines.append(f"ACTION\n{action}")
     return "\n".join(lines)
+
+
+def scene_cards(session: dict, action: str) -> list[str]:
+    """The current place, and only the people the scene actually names."""
+    lines = []
+    place = session.get("place") or {}
+    name = str(place.get("name") or "")
+    cards = _places(session.get("places"))
+    current = next(
+        (card for card in cards if card["id"] == slug(name) or card["name"].lower() == name.lower()),
+        None,
+    )
+    if current and any(current[key] for key in ("light", "materials", "fixed")):
+        lines.append("THIS PLACE")
+        lines.append(f"light: {current['light'] or 'unchanged'}")
+        lines.append(f"materials: {current['materials'] or 'unchanged'}")
+        lines.append(f"fixed: {current['fixed'] or 'unchanged'}")
+    blob = "\n".join(
+        part
+        for part in (
+            action,
+            name,
+            str(place.get("note") or ""),
+            _latest_narration(session),
+        )
+        if part
+    ).lower()
+    present = [person for person in _people(session.get("cast")) if _person_present(person, blob)]
+    if present:
+        lines.append("PRESENT")
+        for person in present:
+            bits = [person["name"]]
+            if person["look"]:
+                bits.append(f"look: {person['look']}")
+            if person["want"]:
+                bits.append(f"want: {person['want']}")
+            if person["last"]:
+                bits.append(f"last: {person['last']}")
+            lines.append("- " + ". ".join(bits))
+    return lines
+
+
+def _person_line(person: dict) -> str:
+    bits = [f"{person['id']}: {person['name']}"]
+    if person.get("note"):
+        bits.append(person["note"])
+    if person.get("look"):
+        bits.append(f"look: {person['look']}")
+    if person.get("want"):
+        bits.append(f"want: {person['want']}")
+    if person.get("last"):
+        bits.append(f"last: {person['last']}")
+    return "- " + ". ".join(bits)
+
+
+def _person_present(person: dict, blob: str) -> bool:
+    name = person["name"].lower().strip()
+    if len(name) < 2:
+        return False
+    return re.search(rf"(?<![a-z]){re.escape(name)}(?![a-z])", blob) is not None
+
+
+def _latest_narration(session: dict) -> str:
+    for turn in reversed(session.get("turns") or []):
+        if isinstance(turn, dict) and turn.get("kind") != "player":
+            return str(turn.get("text") or "")
+    return ""
 
 
 def turn_messages(session: dict, action: str, flow: dict, turns: list | None = None) -> list[dict]:
@@ -470,6 +761,11 @@ def apply_inventory(existing: list, updates, drops) -> list:
         ident = slug(str(update.get("id") or name))
         if not ident or ident in dropped:
             continue
+        if ident not in by_id and name:
+            for held_id, held in by_id.items():
+                if held["name"].lower() == name.lower() or held_id == slug(name):
+                    ident = held_id
+                    break
         item = by_id.get(ident, {"id": ident, "name": name or ident, "detail": "", "note": None})
         if name:
             item["name"] = name
@@ -487,19 +783,21 @@ def apply_inventory(existing: list, updates, drops) -> list:
 def apply_turn(session: dict, parsed: dict, flow: dict) -> dict:
     updated = dict(session)
     place = dict(session.get("place") or {})
-    if str(parsed.get("place_name") or "").strip():
-        place["name"] = str(parsed["place_name"]).strip()
+    proposed_name = str(parsed.get("place_name") or "").strip()
+    if proposed_name and not _reworded_place(place.get("name") or "", proposed_name, session.get("places"), parsed):
+        place["name"] = proposed_name
     if str(parsed.get("place_note") or "").strip():
         place["note"] = str(parsed["place_note"]).strip()
     updated["place"] = place
     vitals = dict(session.get("vitals") or {})
     # A turn may spend or restore. It may not quietly resize the scales.
+    # The shape's sample 0 and 1 are not a wound.
     health_max = _bounded(vitals.get("health_max"), 1, 1, 999)
     stamina_max = _bounded(vitals.get("stamina_max"), 1, 1, 999)
     updated["vitals"] = {
-        "health": _bounded(parsed.get("health", vitals.get("health")), int(vitals.get("health") or 0), 0, health_max),
+        "health": _turn_vital(parsed, "health", "health_max", vitals.get("health"), health_max),
         "health_max": health_max,
-        "stamina": _bounded(parsed.get("stamina", vitals.get("stamina")), int(vitals.get("stamina") or 0), 0, stamina_max),
+        "stamina": _turn_vital(parsed, "stamina", "stamina_max", vitals.get("stamina"), stamina_max),
         "stamina_max": stamina_max,
     }
     updates = parsed.get("item_updates")
@@ -511,17 +809,74 @@ def apply_turn(session: dict, parsed: dict, flow: dict) -> dict:
         parsed.get("thread_updates"),
         int(flow["max_open_threads"]),
     )
-    updated["facts"] = apply_facts(
+    updated["facts"], updated["settled"] = apply_facts(
         session.get("facts") or [],
         parsed.get("new_facts"),
         parsed.get("drop_facts"),
         int(flow["max_facts"]),
+        session.get("settled") or [],
     )
     updated["cast"] = apply_cast(session.get("cast") or [], parsed.get("cast_updates"), int(flow["max_cast"]))
+    place_name = str((updated.get("place") or {}).get("name") or "")
+    updated["places"] = apply_place_card(
+        session.get("places") or [],
+        place_name,
+        str(parsed.get("place_light") or ""),
+        str(parsed.get("place_materials") or ""),
+        str(parsed.get("place_fixed") or ""),
+    )
+    stored_lock = str(session.get("visual_lock") or "").strip()
+    proposed_lock = str(parsed.get("visual_lock") or "").strip()
+    updated["visual_lock"] = stored_lock or proposed_lock
     pressure = str(parsed.get("pressure") or "").strip()
     if pressure:
         updated["pressure"] = pressure
+    ending, ended = _settle_ending(
+        updated["threads"],
+        str(parsed.get("ending") or "").strip(),
+        str(updated.get("pressure") or "").strip(),
+        bool(session.get("ended")),
+        str(session.get("ending") or "").strip(),
+    )
+    updated["ending"] = ending
+    updated["ended"] = ended
     return updated
+
+
+def _turn_vital(parsed: dict, key: str, max_key: str, current, maximum: int) -> int:
+    raw = parsed.get(key, current)
+    if raw in (0, "0") and parsed.get(max_key) in (1, "1") and maximum != 1:
+        raw = current
+    try:
+        fallback = int(current)
+    except (TypeError, ValueError):
+        fallback = 0
+    return _bounded(raw, fallback, 0, maximum)
+
+
+def _reworded_place(current: str, proposed: str, places, parsed: dict) -> bool:
+    """A new wording with no new card is still the same place."""
+    if not str(current).strip() or slug(proposed) == slug(current):
+        return False
+    known = set()
+    for card in _places(places):
+        known.add(card["id"])
+        known.add(slug(card["name"]))
+    if slug(proposed) in known:
+        return False
+    described = any(str(parsed.get(key) or "").strip() for key in ("place_light", "place_materials", "place_fixed"))
+    return not described
+
+
+def _settle_ending(threads: list, proposed: str, pressure: str, already: bool, previous: str) -> tuple[str, bool]:
+    """End only when the model wrote an ending and every thread is done. Quiet is unfinished."""
+    del pressure
+    unfinished = any(thread.get("status") != "done" for thread in threads) if threads else True
+    if unfinished or not proposed:
+        if already:
+            return previous, True
+        return "", False
+    return proposed, True
 
 
 def _bounded(value, fallback: int, low: int, high: int) -> int:
@@ -549,6 +904,10 @@ def session_from_opening(premise: str, parsed: dict, flow: dict) -> dict:
             thread = dict(thread)
             thread["status"] = "quiet"
         open_threads.append(thread)
+    pressed = [thread for thread in open_threads if thread["status"] == "pressed"]
+    for thread in pressed[1:]:
+        thread["status"] = "open"
+    opening_facts, opening_settled = apply_facts([], parsed.get("facts"), [], int(flow["max_facts"]))
     return {
         "id": unique_id(title),
         "title": title,
@@ -567,9 +926,21 @@ def session_from_opening(premise: str, parsed: dict, flow: dict) -> dict:
         },
         "inventory": normalize_inventory(parsed.get("inventory"), []),
         "threads": open_threads,
-        "facts": apply_facts([], parsed.get("facts"), [], int(flow["max_facts"])),
+        "facts": opening_facts,
+        "settled": opening_settled,
         "cast": apply_cast([], parsed.get("cast"), int(flow["max_cast"])),
         "pressure": str(parsed.get("pressure") or "").strip(),
+        "places": apply_place_card(
+            [],
+            str(parsed.get("place_name") or "Here").strip(),
+            str(parsed.get("place_light") or ""),
+            str(parsed.get("place_materials") or ""),
+            str(parsed.get("place_fixed") or ""),
+        ),
+        "visual_lock": str(parsed.get("visual_lock") or "").strip(),
+        "ending": "",
+        "ended": False,
+        "plate_gap": roll_plate_gap(),
         "image_response_id": None,
         "turns": [],
         "narration": str(parsed.get("narration") or "").strip(),

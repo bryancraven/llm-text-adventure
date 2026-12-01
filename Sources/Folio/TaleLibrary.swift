@@ -21,13 +21,26 @@ struct TaleFile: Codable {
     var threads: [StoryThread]
     var facts: [String]
     var cast: [Person]
+    var places: [PlaceCard]
+    var visualLock: String
     var pressure: String
+    var ending: String
+    var ended: Bool
+    var plateGap: Int?
+    var platePlace: String
+    var portraitMark: String
+    var portraitFile: String?
     var imageResponseId: String?
     var turns: [FileTurn]
     var plateBase64: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, premise, voice, labels, place, vitals, inventory, threads, facts, cast, pressure, turns
+        case id, title, premise, voice, labels, place, vitals, inventory, threads, facts, cast, places, pressure, turns, ending, ended
+        case visualLock = "visual_lock"
+        case plateGap = "plate_gap"
+        case platePlace = "plate_place"
+        case portraitMark = "portrait_mark"
+        case portraitFile = "portrait_file"
         case imageResponseId = "image_response_id"
         case plateBase64 = "plate_base64"
     }
@@ -44,7 +57,15 @@ struct TaleFile: Codable {
         threads: [StoryThread],
         facts: [String],
         cast: [Person],
+        places: [PlaceCard] = [],
+        visualLock: String = "",
         pressure: String,
+        ending: String = "",
+        ended: Bool = false,
+        plateGap: Int? = nil,
+        platePlace: String = "",
+        portraitMark: String = "",
+        portraitFile: String? = nil,
         imageResponseId: String?,
         turns: [FileTurn],
         plateBase64: String?
@@ -60,7 +81,15 @@ struct TaleFile: Codable {
         self.threads = threads
         self.facts = facts
         self.cast = cast
+        self.places = places
+        self.visualLock = visualLock
         self.pressure = pressure
+        self.ending = ending
+        self.ended = ended
+        self.plateGap = plateGap
+        self.platePlace = platePlace
+        self.portraitMark = portraitMark
+        self.portraitFile = portraitFile
         self.imageResponseId = imageResponseId
         self.turns = turns
         self.plateBase64 = plateBase64
@@ -79,7 +108,15 @@ struct TaleFile: Codable {
         threads = try container.decodeIfPresent([StoryThread].self, forKey: .threads) ?? []
         facts = try container.decodeIfPresent([String].self, forKey: .facts) ?? []
         cast = try container.decodeIfPresent([Person].self, forKey: .cast) ?? []
+        places = try container.decodeIfPresent([PlaceCard].self, forKey: .places) ?? []
+        visualLock = try container.decodeIfPresent(String.self, forKey: .visualLock) ?? ""
         pressure = try container.decodeIfPresent(String.self, forKey: .pressure) ?? ""
+        ending = try container.decodeIfPresent(String.self, forKey: .ending) ?? ""
+        ended = try container.decodeIfPresent(Bool.self, forKey: .ended) ?? false
+        plateGap = try container.decodeIfPresent(Int.self, forKey: .plateGap)
+        platePlace = try container.decodeIfPresent(String.self, forKey: .platePlace) ?? ""
+        portraitMark = try container.decodeIfPresent(String.self, forKey: .portraitMark) ?? ""
+        portraitFile = try container.decodeIfPresent(String.self, forKey: .portraitFile)
         imageResponseId = try container.decodeIfPresent(String.self, forKey: .imageResponseId)
         turns = try container.decodeIfPresent([FileTurn].self, forKey: .turns) ?? []
         plateBase64 = try container.decodeIfPresent(String.self, forKey: .plateBase64)
@@ -98,7 +135,15 @@ struct TaleFile: Codable {
         try container.encode(threads, forKey: .threads)
         try container.encode(facts, forKey: .facts)
         try container.encode(cast, forKey: .cast)
+        try container.encode(places, forKey: .places)
+        try container.encode(visualLock, forKey: .visualLock)
         try container.encode(pressure, forKey: .pressure)
+        try container.encode(ending, forKey: .ending)
+        try container.encode(ended, forKey: .ended)
+        try container.encodeIfPresent(plateGap, forKey: .plateGap)
+        try container.encode(platePlace, forKey: .platePlace)
+        try container.encode(portraitMark, forKey: .portraitMark)
+        try container.encodeIfPresent(portraitFile, forKey: .portraitFile)
         try container.encodeIfPresent(imageResponseId, forKey: .imageResponseId)
         try container.encode(turns, forKey: .turns)
         try container.encodeIfPresent(plateBase64, forKey: .plateBase64)
@@ -199,14 +244,44 @@ enum TaleLibrary {
         return session(from: tale, folder: folder)
     }
 
-    static func save(_ session: AdventureSession) {
+    static func saveUndo(_ session: AdventureSession) {
+        save(session, name: "undo.json", writeImages: false)
+    }
+
+    static func loadUndo(id: String) -> AdventureSession? {
+        let folder = directory().appendingPathComponent(id, isDirectory: true)
+        let file = folder.appendingPathComponent("undo.json")
+        guard let data = try? Data(contentsOf: file),
+              let tale = try? JSONDecoder().decode(TaleFile.self, from: data)
+        else { return nil }
+        return session(from: tale, folder: folder)
+    }
+
+    static func clearUndo(id: String) {
+        let file = directory().appendingPathComponent(id).appendingPathComponent("undo.json")
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    static func save(_ session: AdventureSession, name: String = "tale.json", writeImages: Bool = true) {
         let folder = directory().appendingPathComponent(session.id, isDirectory: true)
         let plates = folder.appendingPathComponent("plates", isDirectory: true)
-        try? FileManager.default.createDirectory(at: plates, withIntermediateDirectories: true)
+        if writeImages {
+            try? FileManager.default.createDirectory(at: plates, withIntermediateDirectories: true)
+        }
+        var portraitFile = session.portraitFile
+        if writeImages, let data = session.portraitData {
+            let url = plates.appendingPathComponent("portrait.img")
+            if (try? data.write(to: url, options: .atomic)) != nil {
+                portraitFile = "plates/portrait.img"
+            }
+        }
         var turns: [FileTurn] = []
         for turn in session.turns {
             var plateFile = turn.plateFile
-            if let data = turn.plateData {
+            if plateFile == nil, turn.plateData != nil {
+                plateFile = "plates/\(turn.id.uuidString).img"
+            }
+            if writeImages, let data = turn.plateData {
                 let name = "\(turn.id.uuidString).img"
                 let url = plates.appendingPathComponent(name)
                 if (try? data.write(to: url, options: .atomic)) != nil {
@@ -235,7 +310,15 @@ enum TaleLibrary {
             threads: session.threads,
             facts: session.facts,
             cast: session.cast,
+            places: session.places,
+            visualLock: session.visualLock,
             pressure: session.pressure,
+            ending: session.ending,
+            ended: session.ended,
+            plateGap: session.plateGap,
+            platePlace: session.platePlace,
+            portraitMark: session.portraitMark,
+            portraitFile: portraitFile,
             imageResponseId: session.imageResponseId,
             turns: turns,
             plateBase64: nil
@@ -249,7 +332,7 @@ enum TaleLibrary {
         if !text.hasSuffix("\n") {
             text.append("\n")
         }
-        try? text.write(to: folder.appendingPathComponent("tale.json"), atomically: true, encoding: .utf8)
+        try? text.write(to: folder.appendingPathComponent(name), atomically: true, encoding: .utf8)
     }
 
     static func session(from tale: TaleFile, folder: URL) -> AdventureSession {
@@ -270,6 +353,13 @@ enum TaleLibrary {
             }
             return turn
         }
+        var portraitData: Data?
+        if let portraitFile = tale.portraitFile {
+            portraitData = try? Data(contentsOf: folder.appendingPathComponent(portraitFile))
+        }
+        if portraitData == nil {
+            portraitData = try? Data(contentsOf: folder.appendingPathComponent("plates/portrait.img"))
+        }
         return AdventureSession(
             id: tale.id,
             title: tale.title,
@@ -282,9 +372,18 @@ enum TaleLibrary {
             threads: tale.threads,
             facts: tale.facts,
             cast: tale.cast,
+            places: tale.places,
+            visualLock: tale.visualLock,
             pressure: tale.pressure,
+            ending: tale.ending,
+            ended: tale.ended,
+            plateGap: tale.plateGap,
             turns: turns,
-            imageResponseId: tale.imageResponseId
+            imageResponseId: tale.imageResponseId,
+            portraitMark: tale.portraitMark,
+            portraitFile: tale.portraitFile ?? (portraitData == nil ? nil : "plates/portrait.img"),
+            portraitData: portraitData,
+            platePlace: tale.platePlace
         )
     }
 }

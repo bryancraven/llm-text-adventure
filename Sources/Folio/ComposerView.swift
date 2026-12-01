@@ -23,7 +23,11 @@ struct Composer: View {
                     .padding(.horizontal, 36)
                     .padding(.top, 10)
             }
-            prompt
+            if store.screen == .playing, store.session.ended {
+                ended
+            } else {
+                prompt
+            }
         }
         .background(Theme.ink)
         .overlay(alignment: .top) {
@@ -32,7 +36,30 @@ struct Composer: View {
                 .frame(height: 1)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(store.screen == .library ? "New tale" : "Your action")
+        .accessibilityLabel(
+            store.screen == .library ? "New tale" : (store.session.ended ? "Ending" : "Your action")
+        )
+    }
+
+    private var ended: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(">")
+                .font(Theme.mono(16))
+                .foregroundStyle(Theme.wick)
+            Text(store.session.ending.isEmpty ? "The tale is told." : store.session.ending)
+                .font(Theme.prose(16))
+                .foregroundStyle(Theme.paper)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if store.undoSnapshot != nil {
+                Button("step back") { store.undoTurn() }
+                    .buttonStyle(.plain)
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.wick)
+            }
+        }
+        .padding(.horizontal, 36)
+        .padding(.vertical, 16)
     }
 
     private var prompt: some View {

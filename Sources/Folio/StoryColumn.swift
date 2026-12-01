@@ -163,16 +163,12 @@ private struct FloatingPlate: View {
     var turn: Turn
 
     var body: some View {
-        PlateView(name: turn.plate, data: turn.plateData)
-            .frame(width: 300)
-            .padding(8)
-            .background(Theme.well)
-            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .stroke(Theme.line, lineWidth: 1)
-            }
-            .shadow(color: .black.opacity(0.55), radius: 22, y: 12)
+        PixelFrame {
+            PlateView(name: turn.plate, data: turn.plateData)
+                .frame(width: 280)
+                .background(Theme.well)
+        }
+        .shadow(color: .black.opacity(0.55), radius: 0, y: 4)
     }
 }
 
@@ -190,17 +186,18 @@ private struct PlateView: View {
         return nil
     }
 
+    private var pixelated: NSImage? {
+        guard let image else { return nil }
+        return Pixelate.image(image, across: 160)
+    }
+
     var body: some View {
-        if let image {
-            Image(nsImage: image)
+        if let shown = pixelated ?? image {
+            Image(nsImage: shown)
+                .interpolation(.none)
                 .resizable()
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .stroke(Theme.line, lineWidth: 1)
-                }
                 .accessibilityLabel("Scene")
         }
     }
